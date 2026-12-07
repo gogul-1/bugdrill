@@ -13,8 +13,8 @@ inputs:
     description: "Parallel workers."
     default: "4"
   provider:
-    description: "AI provider: anthropic, gemini, openai-compatible, or none (rule-based bugs only)."
-    default: "anthropic"
+    description: "AI provider: auto (whichever key is set: ANTHROPIC_API_KEY, then GEMINI_API_KEY), anthropic, gemini, openai-compatible, or none."
+    default: "auto"
   model:
     description: "Model name for the provider (default: the provider's recommended model)."
     default: ""
@@ -69,7 +69,8 @@ runs:
       run: |
         set -uo pipefail
         ARGS=(run --format markdown --output "$RUNNER_TEMP/bugdrill.md" --json-output "$RUNNER_TEMP/bugdrill.json"
-              --budget "$BUDGET" --workers "$WORKERS" --provider "$PROVIDER")
+              --budget "$BUDGET" --workers "$WORKERS")
+        if [ -n "$PROVIDER" ] && [ "$PROVIDER" != "auto" ]; then ARGS+=(--provider "$PROVIDER"); fi
         if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
         if ! "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" "${ARGS[@]}"; then
           echo "::warning::bugdrill could not complete. This never blocks your PR."

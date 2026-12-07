@@ -44,6 +44,17 @@ class Config(BaseModel):
     dry_run: bool = False
 
 
+def pick_provider() -> str:
+    """Use whichever provider has a key in the environment (Anthropic first)."""
+    import os
+
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return "gemini"
+    return "anthropic"
+
+
 def load(repo: Path) -> Config:
     data: dict = {}
     own = repo / ".bugdrill.toml"
@@ -52,4 +63,7 @@ def load(repo: Path) -> Config:
         data = tomllib.loads(own.read_text(encoding="utf-8"))
     elif pyproject.exists():
         data = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get("bugdrill", {})
-    return Config.model_validate(data)
+    cfg = Config.model_validate(data)
+    if "provider" not in data.get("ai", {}):
+        cfg.ai.provider = pick_provider()
+    return cfg

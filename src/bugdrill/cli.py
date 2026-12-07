@@ -16,6 +16,18 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+def load_dotenv(path: Path) -> None:
+    """Read KEY=value lines from a local .env file. Never overrides variables already set."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
 def _make_brain(cfg: config.Config, offline: bool):
     if offline or cfg.ai.provider == "none":
         return None
@@ -26,6 +38,7 @@ def _make_brain(cfg: config.Config, offline: bool):
 
 def cmd_run(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
+    load_dotenv(repo / ".env")
     cfg = config.load(repo)
     if args.base:
         cfg.base = args.base
@@ -76,6 +89,7 @@ def cmd_comment(args: argparse.Namespace) -> int:
 def cmd_demo(args: argparse.Namespace) -> int:
     from .demo import run_demo
 
+    load_dotenv(Path.cwd() / ".env")
     return run_demo(keep=args.keep, verbose=args.verbose, live=args.live)
 
 

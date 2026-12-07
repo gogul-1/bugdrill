@@ -62,7 +62,7 @@ jobs:
       - run: pip install -r requirements.txt   # whatever your tests need
       - uses: gogul-1/bugdrill@v0.1.0
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional: without it, rule-based bugs only
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or ANTHROPIC_API_KEY; optional: without a key, rule-based bugs only
 ```
 
 bugdrill runs **in your CI, on your runners, with your API key**. Nothing is sent to us. It posts one comment per PR and updates it on every push. It **never blocks a merge** in v0.1, and if bugdrill itself fails (provider down, time budget hit), the check says "skipped" and your PR carries on.
@@ -121,7 +121,7 @@ allow_hosts = ["db"]        # except these hosts (e.g. a service container)
 exclude = ["migrations/*"]  # never plant bugs here
 
 [ai]
-provider = "anthropic"      # anthropic | gemini | openai-compatible | none
+provider = "gemini"         # default: whichever key is set (ANTHROPIC_API_KEY, then GEMINI_API_KEY)
 model = "claude-opus-5-5"
 max_cost_usd = 0.50         # hard cap per run
 # base_url = "http://localhost:8000/v1"   # openai-compatible / self-hosted model

@@ -77,6 +77,7 @@ def run_case(case: Path, mode: str, budget: int) -> dict:
     try:
         repo = build(case, tmp)
         cfg = config.Config(base="main", budget=budget, workers=4)
+        cfg.ai.provider = config.pick_provider()
         brain = None
         if mode != "rules":
             cfg.ai.replay = str(CASSETTE) if mode == "replay" else None
