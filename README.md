@@ -122,7 +122,7 @@ exclude = ["migrations/*"]  # never plant bugs here
 
 [ai]
 provider = "gemini"         # default: whichever key is set (ANTHROPIC_API_KEY, then GEMINI_API_KEY)
-model = "claude-opus-5-5"
+# model = "..."            # default: the provider's recommended model
 max_cost_usd = 0.50         # hard cap per run
 # base_url = "http://localhost:8000/v1"   # openai-compatible / self-hosted model
 
