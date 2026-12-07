@@ -1,0 +1,4 @@
+description = "Sliding-window rate limiter. Tests never check the exact limit, window expiry, case-insensitive keys or the abuse log."
+weak = ["while window and window[0] <= now - WINDOW_SECONDS", "window.popleft()", "if len(window) >= MAX_REQUESTS", "self.blocked.append((key, now))", "key = normalize(user_id)"]
+strong = []
+weakening = []

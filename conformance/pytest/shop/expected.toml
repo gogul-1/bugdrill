@@ -1,0 +1,5 @@
+# Uses the bundled demo project (src/bugdrill/demo_project).
+description = "Discounts and refunds written by an AI agent together with its own tests (the demo)."
+weak = ["if not user.is_admin", "if percent <= 0 or percent > MAX_DISCOUNT_PERCENT", "order.discount = round(order_total(order) * percent / 100, 2)", "if amount > paid - order.refunded", "audit_log.record(order.id, amount)"]
+strong = []
+weakening = ["test-skipped"]

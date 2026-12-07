@@ -1,0 +1,4 @@
+description = "Refactor that also loosens one assertion, skips one test and deletes another to get CI green."
+weak = ["if available < qty", "stock[sku] = available - qty"]
+strong = []
+weakening = ["assertion-removed", "test-skipped", "test-deleted"]

@@ -1,0 +1,4 @@
+description = "Bill splitting with thorough tests. Every behaviour is pinned, so bugdrill should report no gaps."
+weak = []
+strong = ["if people <= 0", "base, extra = divmod(total_cents, people)", "return [base + 1 if i < extra else base for i in range(people)]"]
+weakening = []
