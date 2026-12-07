@@ -49,7 +49,7 @@ def run_demo(keep: bool = False, verbose: bool = False, live: bool = False) -> i
         log(f"Sample project: {repo}")
         log("The PR adds `apply_discount` and `refund` to a small order service, written by an AI agent")
         log("together with its own tests. All tests pass. Let's see whether they'd catch real bugs.\n")
-        cfg = config.Config(base="main", budget=12, workers=4)
+        cfg = config.Config(base="main", budget=15, workers=4)
         cfg.ai.provider = "anthropic"
         brain = None
         if live:

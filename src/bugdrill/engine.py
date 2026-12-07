@@ -314,14 +314,16 @@ def _clip(m: Mutant, targets: dict[str, list[int]]) -> Mutant | None:
 
 
 def _dedupe(mutants: list[Mutant]) -> list[Mutant]:
-    seen: set[tuple[str, int, int, str]] = set()
-    out = []
+    """Drop identical bugs. When a rule and the AI found the same bug, keep the AI's version:
+    its description is written around the PR's intent."""
+    kept: dict[tuple[str, int, int, str], Mutant] = {}
     for m in mutants:
         key = (m.file, m.start_line, m.end_line, m.replacement.strip())
-        if key not in seen:
-            seen.add(key)
-            out.append(m)
-    return out
+        if key not in kept or (m.source == "ai" and kept[key].source != "ai"):
+            if key in kept:
+                m.risk = max(m.risk, kept[key].risk)
+            kept[key] = m
+    return list(kept.values())
 
 
 def _uncovered_ranges(ws: Workspace, f: str, per: dict[int, list[str]]) -> list[Uncovered]:

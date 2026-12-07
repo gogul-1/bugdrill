@@ -23,7 +23,7 @@ class AIConfig(BaseModel):
     model: str | None = None
     base_url: str | None = None  # for openai-compatible / self-hosted models
     api_key_env: str | None = None
-    max_cost_usd: float = 0.20
+    max_cost_usd: float = 0.50
     bug_ideas: int = 8  # AI-suggested bugs to request per run
     replay: str | None = None  # path to a saved-responses file (demo / offline)
     record: str | None = None  # path to save responses to

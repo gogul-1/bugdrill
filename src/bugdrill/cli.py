@@ -21,7 +21,7 @@ def _make_brain(cfg: config.Config, offline: bool):  # noqa: ANN202
         return None
     from .ai import make_brain  # imported lazily so the core works without AI packages
 
-    return make_brain(cfg.ai, log=_log)
+    return make_brain(cfg.ai, log=_log, dry_run=cfg.dry_run)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -43,6 +43,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         cfg.ai.record = args.record
     if args.allow_network:
         cfg.block_network = False
+    if args.dry_run:
+        cfg.dry_run = True
     brain = _make_brain(cfg, args.no_ai)
     if brain is None and not args.no_ai and cfg.ai.provider != "none":
         _log("AI is off (no API key found). Running with rule-based bugs only; survivors stay unconfirmed.")
@@ -91,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--intent", help="what the PR is meant to do (PR title/description)")
     run.add_argument("--replay", help="use saved AI responses from this file (no API calls)")
     run.add_argument("--record", help="save AI responses to this file")
+    run.add_argument("--dry-run", action="store_true", help="show what would be sent to the AI, send nothing")
     run.add_argument("--allow-network", action="store_true", help="don't block network while tests run")
     run.add_argument("-v", "--verbose", action="store_true")
     run.set_defaults(func=cmd_run)

@@ -185,6 +185,29 @@ def _is_str(node: ast.AST) -> bool:
     )
 
 
+_AUG_SWAP: dict[type, type] = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult}
+
+
+def _aug_assign(src: _Source, tree: ast.AST, targets: set[int]) -> Iterator[Mutant]:
+    """`x += y` becomes `x -= y` (and so on), or the update is dropped entirely."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.AugAssign) or not _touches(node, targets):
+            continue
+        swap = _AUG_SWAP.get(type(node.op))
+        if swap is not None:
+
+            def mutate(n: ast.AST, swap: type = swap) -> None:
+                n.op = swap()  # type: ignore[attr-defined]
+
+            new = _unparse_swap(node, mutate)
+            start, end, repl = src.replace_node(node, new)
+            yield Mutant(src.path, start, end, repl, "wrong-arithmetic",
+                         f"Changed `{_short(src.segment(node))}` to `{_short(new)}`")
+        start, end, repl = src.replace_stmt_with_pass(node)
+        yield Mutant(src.path, start, end, repl, "missing-side-effect",
+                     f"Skipped the update `{_short(src.segment(node))}`")
+
+
 def _boolean_ops(src: _Source, tree: ast.AST, targets: set[int]) -> Iterator[Mutant]:
     for node in ast.walk(tree):
         if isinstance(node, ast.BoolOp) and _touches(node, targets):
@@ -269,6 +292,7 @@ MUTATORS = (
     _swallow_exception,
     _missing_side_effect,
     _compare,
+    _aug_assign,
     _negate_condition,
     _boolean_ops,
     _arithmetic,
