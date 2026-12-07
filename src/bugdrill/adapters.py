@@ -164,7 +164,7 @@ class AdapterClient:
             await self.proc.stdin.drain()
             try:
                 line = await asyncio.wait_for(self.proc.stdout.readline(), timeout)
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 raise AdapterFailure(f"adapter {self.spec.name} did not answer {method!r} in time") from exc
             if not line:
                 raise AdapterFailure(f"adapter {self.spec.name} exited while handling {method!r}")

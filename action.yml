@@ -1,0 +1,91 @@
+name: "bugdrill"
+description: "Plants realistic bugs in the code a PR changed and proves whether your tests notice. AI suggests, test runs decide."
+author: "gogul-1"
+branding:
+  icon: "crosshair"
+  color: "orange"
+
+inputs:
+  budget:
+    description: "How many bugs to plant per pull request."
+    default: "10"
+  workers:
+    description: "Parallel workers."
+    default: "4"
+  provider:
+    description: "AI provider: anthropic, gemini, openai-compatible, or none (rule-based bugs only)."
+    default: "anthropic"
+  model:
+    description: "Model name for the provider (default: the provider's recommended model)."
+    default: ""
+  comment:
+    description: "Post the report as a PR comment (true/false). The job summary always gets it."
+    default: "true"
+  version:
+    description: "bugdrill git ref to install (defaults to the action's own ref)."
+    default: ""
+
+outputs:
+  caught:
+    description: "Planted bugs the tests caught."
+    value: ${{ steps.run.outputs.caught }}
+  missed:
+    description: "Proven bugs the tests missed."
+    value: ${{ steps.run.outputs.missed }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install bugdrill (isolated from your project)
+      shell: bash
+      env:
+        REF: ${{ inputs.version || github.action_ref || 'main' }}
+        ACTION_REPO: ${{ github.action_repository || 'gogul-1/bugdrill' }}
+      run: |
+        set -euo pipefail
+        python3 -m venv "$RUNNER_TEMP/bugdrill-venv"
+        SRC="git+https://github.com/${ACTION_REPO}@${REF}"
+        "$RUNNER_TEMP/bugdrill-venv/bin/pip" install --quiet --disable-pip-version-check \
+          "bugdrill-pytest @ ${SRC}#subdirectory=adapters/pytest" \
+          "bugdrill[all] @ ${SRC}"
+
+    - name: Make sure the PR base is available
+      shell: bash
+      run: |
+        if [ -n "${GITHUB_BASE_REF:-}" ]; then
+          git fetch --no-tags --quiet origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" || true
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then git fetch --quiet --unshallow || true; fi
+        fi
+
+    - name: Run bugdrill
+      id: run
+      shell: bash
+      env:
+        BUGDRILL_PR_INTENT: "${{ github.event.pull_request.title }}\n\n${{ github.event.pull_request.body }}"
+        PROVIDER: ${{ inputs.provider }}
+        MODEL: ${{ inputs.model }}
+        BUDGET: ${{ inputs.budget }}
+        WORKERS: ${{ inputs.workers }}
+      run: |
+        set -uo pipefail
+        ARGS=(run --format markdown --output "$RUNNER_TEMP/bugdrill.md" --json-output "$RUNNER_TEMP/bugdrill.json"
+              --budget "$BUDGET" --workers "$WORKERS" --provider "$PROVIDER")
+        if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+        if ! "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" "${ARGS[@]}"; then
+          echo "::warning::bugdrill could not complete. This never blocks your PR."
+          printf '<!-- bugdrill-report -->\n## 🧪 bugdrill\nSkipped: bugdrill hit an internal error. See the job log.\n' > "$RUNNER_TEMP/bugdrill.md"
+          echo '{"stats": {"caught": 0, "missed": 0}}' > "$RUNNER_TEMP/bugdrill.json"
+        fi
+        python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['stats']; print(f\"caught={s.get('caught',0)}\nmissed={s.get('missed',0)}\")" "$RUNNER_TEMP/bugdrill.json" >> "$GITHUB_OUTPUT"
+
+    - name: Report
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        COMMENT: ${{ inputs.comment }}
+      run: |
+        if [ "$COMMENT" = "true" ]; then
+          "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" comment --file "$RUNNER_TEMP/bugdrill.md"
+        else
+          cat "$RUNNER_TEMP/bugdrill.md" >> "$GITHUB_STEP_SUMMARY"
+        fi

@@ -10,9 +10,10 @@ import asyncio
 import fnmatch
 import hashlib
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Protocol
 
 from . import __version__, gitdiff, risk
 from .adapters import AdapterClient, AdapterFailure, AdapterSpec, owns, resolve

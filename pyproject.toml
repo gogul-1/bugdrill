@@ -55,3 +55,10 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501", "E741", "E731", "B023", "SIM108", "SIM105"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bugdrill", "bugdrill_pytest"]

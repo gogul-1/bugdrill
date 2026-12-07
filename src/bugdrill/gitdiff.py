@@ -64,7 +64,7 @@ def collect(repo: Path, base_ref: str) -> Changes:
     for line in diff.splitlines():
         if line.startswith("+++ "):
             target = line[4:]
-            current = None if target == "/dev/null" else target[2:] if target.startswith("b/") else target
+            current = None if target == "/dev/null" else target.removeprefix("b/")
         elif line.startswith("--- ") and current is None:
             continue
         elif line.startswith("@@") and current is not None:

@@ -380,6 +380,6 @@ def serve(stdin=sys.stdin, stdout=sys.stdout) -> None:
             break
 
 
-def _send(stdout, payload: dict) -> None:  # noqa: ANN001
+def _send(stdout, payload: dict) -> None:
     stdout.write(json.dumps(payload) + "\n")
     stdout.flush()

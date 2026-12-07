@@ -1,0 +1,26 @@
+# bugdrill checks its own pull requests (dogfooding).
+name: bugdrill
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  bugdrill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install this project's test dependencies
+        run: pip install -e adapters/pytest -e . pytest
+      - uses: ./
+        with:
+          version: ${{ github.event.pull_request.head.sha }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

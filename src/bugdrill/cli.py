@@ -16,7 +16,7 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
-def _make_brain(cfg: config.Config, offline: bool):  # noqa: ANN202
+def _make_brain(cfg: config.Config, offline: bool):
     if offline or cfg.ai.provider == "none":
         return None
     from .ai import make_brain  # imported lazily so the core works without AI packages
@@ -66,6 +66,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0  # advisory: bugdrill never fails the build in v0.1
 
 
+def cmd_comment(args: argparse.Namespace) -> int:
+    from .github import post_comment
+
+    post_comment(Path(args.file).read_text(encoding="utf-8"), log=_log)
+    return 0  # never fail the build because of our own reporting
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     from .demo import run_demo
 
@@ -103,6 +110,10 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument("--live", action="store_true", help="call your AI provider instead of the saved responses")
     demo.add_argument("-v", "--verbose", action="store_true")
     demo.set_defaults(func=cmd_demo)
+
+    com = sub.add_parser("comment", help="post or update the report as a PR comment (GitHub Actions)")
+    com.add_argument("--file", required=True, help="markdown report to post")
+    com.set_defaults(func=cmd_comment)
 
     ver = sub.add_parser("version", help="print the version")
     ver.set_defaults(func=lambda _a: print(__version__) or 0)

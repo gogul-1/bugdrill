@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), "<masked private key>"),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL), "<masked private key>"),
     (re.compile(r"\bsk-ant-[A-Za-z0-9_-]{10,}"), "<masked anthropic key>"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), "<masked api key>"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "<masked github token>"),

@@ -8,11 +8,11 @@ from collections import defaultdict
 from .models import Mutant
 
 _AREAS: list[tuple[float, re.Pattern[str]]] = [
-    (5.0, re.compile(r"auth|admin|permission|role|owner|token|password|secret|login|access|allow|deny|forbid|is_staff|superuser", re.I)),
-    (4.0, re.compile(r"price|total|amount|discount|balance|pay|refund|tax|fee|cost|invoice|credit|debit|currency|money|charge", re.I)),
-    (3.0, re.compile(r"raise|except|error|throw|catch|reject|invalid", re.I)),
-    (3.0, re.compile(r"delete|remove|save|insert|update|write|commit|send|publish|transfer", re.I)),
-    (2.5, re.compile(r"limit|max|min|len\(|range\(|count|size|quota|threshold|<=|>=|<|>", re.I)),
+    (5.0, re.compile(r"auth|admin|permission|role|owner|token|password|secret|login|access|allow|deny|forbid|is_staff|superuser", re.IGNORECASE)),
+    (4.0, re.compile(r"price|total|amount|discount|balance|pay|refund|tax|fee|cost|invoice|credit|debit|currency|money|charge", re.IGNORECASE)),
+    (3.0, re.compile(r"raise|except|error|throw|catch|reject|invalid", re.IGNORECASE)),
+    (3.0, re.compile(r"delete|remove|save|insert|update|write|commit|send|publish|transfer", re.IGNORECASE)),
+    (2.5, re.compile(r"limit|max|min|len\(|range\(|count|size|quota|threshold|<=|>=|<|>", re.IGNORECASE)),
 ]
 _PATTERN_WEIGHT = {
     "remove-guard": 3.0,

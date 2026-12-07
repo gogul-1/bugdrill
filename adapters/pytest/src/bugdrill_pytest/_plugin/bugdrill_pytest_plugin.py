@@ -67,7 +67,7 @@ def _install_network_guard() -> None:
 # ---------------------------------------------------------------- line tracing
 
 
-def _tracer(frame, event, arg):  # noqa: ANN001, ANN202
+def _tracer(frame, event, arg):
     if event != "call":
         return None
     filename = frame.f_code.co_filename
@@ -76,7 +76,7 @@ def _tracer(frame, event, arg):  # noqa: ANN001, ANN202
     return _local_tracer
 
 
-def _local_tracer(frame, event, arg):  # noqa: ANN001, ANN202
+def _local_tracer(frame, event, arg):
     if event == "line":
         nodeid = _current[0]
         if nodeid is not None:
@@ -88,7 +88,7 @@ def _local_tracer(frame, event, arg):  # noqa: ANN001, ANN202
 # ---------------------------------------------------------------- pytest hooks
 
 
-def pytest_configure(config):  # noqa: ANN001, ANN201
+def pytest_configure(config):
     if os.environ.get("BUGDRILL_BLOCK_NETWORK") == "1":
         _install_network_guard()
     raw = os.environ.get("BUGDRILL_TRACE_FILES")
@@ -99,12 +99,11 @@ def pytest_configure(config):  # noqa: ANN001, ANN201
         threading.settrace(_tracer)
 
 
-def pytest_runtest_protocol(item, nextitem):  # noqa: ANN001, ANN201
+def pytest_runtest_protocol(item, nextitem):
     _current[0] = item.nodeid
-    return None
 
 
-def pytest_runtest_logreport(report):  # noqa: ANN001, ANN201
+def pytest_runtest_logreport(report):
     previous = _results.get(report.nodeid)
     if report.failed:
         _results[report.nodeid] = "failed"
@@ -114,12 +113,12 @@ def pytest_runtest_logreport(report):  # noqa: ANN001, ANN201
         _results[report.nodeid] = "passed"
 
 
-def pytest_collectreport(report):  # noqa: ANN001, ANN201
+def pytest_collectreport(report):
     if report.failed:
         _results[report.nodeid or "<collection>"] = "failed"
 
 
-def pytest_unconfigure(config):  # noqa: ANN001, ANN201
+def pytest_unconfigure(config):
     if _trace_files:
         sys.settrace(None)
         threading.settrace(None)  # type: ignore[arg-type]

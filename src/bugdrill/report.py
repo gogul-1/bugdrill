@@ -34,7 +34,6 @@ def headline(r: Report) -> str:
 
 
 def to_markdown(r: Report) -> str:
-    s = r.stats
     out = [MARKER, "## 🧪 bugdrill: would your tests catch a real bug?", ""]
     out.append(headline(r))
     out.append("")

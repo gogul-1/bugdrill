@@ -42,7 +42,7 @@ def build_sample(target: Path) -> Path:
 
 
 def run_demo(keep: bool = False, verbose: bool = False, live: bool = False) -> int:
-    log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
+    log = lambda m: print(m, file=sys.stderr, flush=True)
     tmp = Path(tempfile.mkdtemp(prefix="bugdrill-demo-"))
     try:
         repo = build_sample(tmp)

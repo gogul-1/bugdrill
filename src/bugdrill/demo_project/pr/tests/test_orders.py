@@ -1,5 +1,4 @@
 import pytest
-
 from shop.orders import Order, User, apply_discount, cancel, order_total, refund
 
 
