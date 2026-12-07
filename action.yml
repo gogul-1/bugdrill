@@ -13,7 +13,7 @@ inputs:
     description: "Parallel workers."
     default: "4"
   provider:
-    description: "AI provider: auto (whichever key is set: ANTHROPIC_API_KEY, then GEMINI_API_KEY), anthropic, gemini, openai-compatible, or none."
+    description: "AI provider: auto (the first API key set in env), anthropic, gemini, openai, openrouter, groq, deepseek, mistral, xai, together, fireworks, ollama, openai-compatible, or none."
     default: "auto"
   model:
     description: "Model name for the provider (default: the provider's recommended model)."

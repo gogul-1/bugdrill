@@ -62,7 +62,7 @@ jobs:
       - run: pip install -r requirements.txt   # whatever your tests need
       - uses: gogul-1/bugdrill@v0.1.0
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or ANTHROPIC_API_KEY; optional: without a key, rule-based bugs only
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional
 ```
 
 bugdrill runs **in your CI, on your runners, with your API key**. Nothing is sent to us. It posts one comment per PR and updates it on every push. It **never blocks a merge** in v0.1, and if bugdrill itself fails (provider down, time budget hit), the check says "skipped" and your PR carries on.
@@ -109,6 +109,24 @@ bugdrill (core, Python)
                         ──► bugdrill-playwright (TypeScript, runs only the browser tests that reach a line)
 ```
 
+## AI providers: bring any key
+
+bugdrill works with the key you already have. Set one of these and it is picked up automatically
+(locally, a `.env` file in the repo works too; it is never committed):
+
+| Key | Provider | Default model |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Anthropic | `claude-opus-5-5` (falls back to `claude-sonnet-5-5`) |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini | `gemini-4-hydrogen` (falls back to `gemini-3.8-flash`, `gemini-3.5-flash`) |
+| `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `XAI_API_KEY`, `TOGETHER_API_KEY`, `FIREWORKS_API_KEY` | that service | your choice: set `BUGDRILL_MODEL` (if missing, bugdrill lists the models your key can use) |
+| none, local server | Ollama, vLLM, LM Studio, any gateway | `BUGDRILL_BASE_URL=http://localhost:11434/v1` + `BUGDRILL_MODEL` |
+
+Overrides that work with every provider: `BUGDRILL_PROVIDER`, `BUGDRILL_MODEL`, `BUGDRILL_BASE_URL`
+(`BUGDRILL_API_KEY` for a custom endpoint). If a model is overloaded or retired, bugdrill retries and
+then moves to the next fallback model. Spend is capped per run in dollars (known prices) and in tokens
+(always). Whatever the model, a bug only counts as missed once a test *proves* it, so a weaker model
+finds fewer gaps but never invents one.
+
 ## Configuration
 
 Optional `.bugdrill.toml` (or `[tool.bugdrill]` in `pyproject.toml`):
@@ -121,9 +139,12 @@ allow_hosts = ["db"]        # except these hosts (e.g. a service container)
 exclude = ["migrations/*"]  # never plant bugs here
 
 [ai]
-provider = "gemini"         # default: whichever key is set (ANTHROPIC_API_KEY, then GEMINI_API_KEY)
-# model = "..."            # default: the provider's recommended model
-max_cost_usd = 0.50         # hard cap per run
+provider = "auto"           # default: the first API key found (see the table above)
+# model = "..."             # default: the provider's recommended model
+# fallback_models = ["..."] # tried in order when the model is down
+max_cost_usd = 0.50         # hard cap per run (models with a known price)
+max_tokens = 400000         # hard cap per run (every model)
+# price_per_mtok = [1.0, 4.0]             # USD in/out per million tokens, to track cost for any model
 # base_url = "http://localhost:8000/v1"   # openai-compatible / self-hosted model
 
 [adapters.pytest]

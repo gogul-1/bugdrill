@@ -1,15 +1,18 @@
 """The AI side of bugdrill. It only *suggests* bugs and tests; the engine proves everything.
 
-Providers: Anthropic (official SDK), Gemini (google-genai SDK), or any OpenAI-compatible
-endpoint (self-hosted models). Responses can be recorded to / replayed from a file, which is
+Providers: Anthropic (official SDK), Gemini (google-genai SDK), and any service or self-hosted
+server that speaks the OpenAI /chat/completions API (OpenAI, OpenRouter, Groq, DeepSeek, Mistral,
+xAI, Together, Fireworks, Ollama, vLLM, LM Studio, gateways...). Responses can be recorded to / replayed from a file, which is
 how `bugdrill demo` runs with no API key.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,18 +24,40 @@ from .secrets import mask
 
 Log = Callable[[str], None]
 
-# USD per million tokens (input, output). Unknown models are counted as 0 and flagged.
+# USD per million tokens (input, output). For other models set ai.price_per_mtok; spend is
+# always bounded by ai.max_tokens as well.
 PRICES: dict[str, tuple[float, float]] = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-fable-5-2": (8.0, 40.0),
 }
-DEFAULT_MODELS = {
+
+# Recommended model per provider, plus fallbacks tried when it is overloaded or retired.
+DEFAULT_MODELS: dict[str, str] = {
     "anthropic": "claude-opus-5-5",
-    "gemini": "gemini-3.8-flash",
-    "openai-compatible": "",
+    "gemini": "gemini-4-hydrogen",
 }
+DEFAULT_FALLBACKS: dict[str, list[str]] = {
+    "anthropic": ["claude-sonnet-5-5"],
+    "gemini": ["gemini-3.8-flash", "gemini-3.5-flash"],
+}
+
+# OpenAI-compatible services: (base URL, API key variable). The model is your choice:
+# set ai.model or BUGDRILL_MODEL; if it is missing, bugdrill lists what the service offers.
+OPENAI_COMPATIBLE: dict[str, tuple[str, str]] = {
+    "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
+    "deepseek": ("https://api.deepseek.com/v1", "DEEPSEEK_API_KEY"),
+    "mistral": ("https://api.mistral.ai/v1", "MISTRAL_API_KEY"),
+    "xai": ("https://api.x.ai/v1", "XAI_API_KEY"),
+    "together": ("https://api.together.xyz/v1", "TOGETHER_API_KEY"),
+    "fireworks": ("https://api.fireworks.ai/inference/v1", "FIREWORKS_API_KEY"),
+    "ollama": ("http://localhost:11434/v1", ""),
+    "openai-compatible": ("", "BUGDRILL_API_KEY"),
+}
+PROVIDERS = ["anthropic", "gemini", *OPENAI_COMPATIBLE, "none"]
 
 CATALOG = """\
 Bug patterns seen in real fix commits (use the id in `pattern`):
@@ -77,6 +102,25 @@ class AIUnavailable(RuntimeError):
     pass
 
 
+_TRANSIENT = re.compile(r"\b(429|500|502|503|504|529)\b|overloaded|unavailable|resource_exhausted|rate.?limit|timeout",
+                        re.IGNORECASE)
+_MODEL_GONE = re.compile(r"\b404\b|not.?found|no longer available|does not exist|unknown model", re.IGNORECASE)
+
+
+def _status(exc: BaseException) -> str:
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    resp = getattr(exc, "response", None)
+    code = code or getattr(resp, "status_code", None)
+    return f"{code or ''} {type(exc).__name__} {exc}"
+
+
+def _json_text(text: str) -> str:
+    """Strip Markdown fences some models put around JSON."""
+    text = text.strip()
+    m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
+    return m.group(1) if m else text
+
+
 # --------------------------------------------------------------------------- providers
 
 
@@ -86,6 +130,8 @@ class Provider:
     def __init__(self, cfg: AIConfig) -> None:
         self.cfg = cfg
         self.model = cfg.model or DEFAULT_MODELS.get(cfg.provider, "")
+        fallbacks = cfg.fallback_models or ([] if cfg.model else DEFAULT_FALLBACKS.get(cfg.provider, []))
+        self.fallbacks = [m for m in fallbacks if m != self.model]
 
     async def complete(self, system: str, user: str, schema: type[BaseModel]) -> tuple[str, _Usage]:
         raise NotImplementedError
@@ -142,7 +188,8 @@ class GeminiProvider(Provider):
         key = os.environ.get(cfg.api_key_env or "GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key:
             raise AIUnavailable(f"{cfg.api_key_env or 'GEMINI_API_KEY'} is not set")
-        self.client = genai.Client(api_key=key)
+        # timeout is in milliseconds; a stuck call becomes a retry instead of a hung CI job
+        self.client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=120_000))
         self.types = types
 
     async def complete(self, system: str, user: str, schema: type[BaseModel]) -> tuple[str, _Usage]:
@@ -160,13 +207,13 @@ class GeminiProvider(Provider):
             input_tokens=(meta.prompt_token_count or 0) if meta else 0,
             output_tokens=(meta.candidates_token_count or 0) if meta else 0,
         )
-        text = response.text or ""
+        text = _json_text(response.text or "")
         schema.model_validate_json(text)
         return text, usage
 
 
 class OpenAICompatibleProvider(Provider):
-    """Any server exposing /chat/completions (vLLM, Ollama, LM Studio, gateways...)."""
+    """Any service or server exposing the OpenAI /chat/completions API."""
 
     name = "openai-compatible"
 
@@ -174,25 +221,57 @@ class OpenAICompatibleProvider(Provider):
         super().__init__(cfg)
         import httpx
 
-        if not cfg.base_url or not self.model:
-            raise AIUnavailable("openai-compatible needs ai.base_url and ai.model in .bugdrill.toml")
-        key = os.environ.get(cfg.api_key_env or "OPENAI_API_KEY", "")
+        self.name = cfg.provider
+        base, key_env = OPENAI_COMPATIBLE.get(cfg.provider, ("", "BUGDRILL_API_KEY"))
+        base = cfg.base_url or base
+        if not base:
+            raise AIUnavailable("set ai.base_url or BUGDRILL_BASE_URL to your server's /v1 URL")
+        key_env = cfg.api_key_env or key_env
+        key = os.environ.get(key_env, "") if key_env else ""
+        if not key and cfg.provider == "openai-compatible":
+            key = os.environ.get("BUGDRILL_API_KEY", "")
+        if key_env and not key and cfg.provider not in ("ollama", "openai-compatible"):
+            raise AIUnavailable(f"{key_env} is not set")
         headers = {"Authorization": f"Bearer {key}"} if key else {}
-        self.http = httpx.AsyncClient(base_url=cfg.base_url.rstrip("/"), headers=headers, timeout=300)
+        self.http = httpx.AsyncClient(base_url=base.rstrip("/"), headers=headers, timeout=300)
+        self.json_mode = "json_schema"
+        self._checked = False
+
+    async def _check_model(self) -> None:
+        if self._checked:
+            return
+        self._checked = True
+        if self.model:
+            return
+        try:
+            resp = await self.http.get("/models")
+            ids = sorted(m.get("id", "") for m in resp.json().get("data", []))
+        except Exception:  # noqa: BLE001 - listing is only a convenience
+            ids = []
+        hint = f" Available here: {', '.join(ids[:15])}{' ...' if len(ids) > 15 else ''}." if ids else ""
+        raise AIUnavailable(f"choose a model for {self.name}: set BUGDRILL_MODEL or ai.model.{hint}")
 
     async def complete(self, system: str, user: str, schema: type[BaseModel]) -> tuple[str, _Usage]:
+        await self._check_model()
         body = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()},
-            },
         }
+        if self.json_mode == "json_schema":
+            body["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": schema.__name__, "schema": schema.model_json_schema(), "strict": False}}
+        else:  # servers without schema support: describe the shape in the prompt instead
+            body["messages"][0]["content"] = (system + "\n\nReply with only a JSON object matching this JSON Schema:\n"
+                                              + json.dumps(schema.model_json_schema()))
+            body["response_format"] = {"type": "json_object"}
         resp = await self.http.post("/chat/completions", json=body)
-        resp.raise_for_status()
+        if resp.status_code == 400 and self.json_mode == "json_schema" and "response_format" in resp.text:
+            self.json_mode = "json_object"
+            return await self.complete(system, user, schema)
+        if resp.status_code >= 400:
+            raise AIUnavailable(f"{resp.status_code} from {self.name}: {resp.text[:300]}")
         data = resp.json()
-        text = data["choices"][0]["message"]["content"] or ""
+        text = _json_text(data["choices"][0]["message"].get("content") or "")
         u = data.get("usage") or {}
         schema.model_validate_json(text)
         return text, _Usage(input_tokens=u.get("prompt_tokens", 0), output_tokens=u.get("completion_tokens", 0))
@@ -237,6 +316,8 @@ class Brain:
         self.dry_run = dry_run
         self._calls = 0
         self._cost = 0.0
+        self._tokens = 0
+        self._warned_price = False
         self.masked = 0
 
     @property
@@ -249,7 +330,14 @@ class Brain:
 
     def _price(self, usage: _Usage) -> float:
         model = self.provider.model if self.provider else (self.cfg.model or DEFAULT_MODELS["anthropic"])
-        pin, pout = PRICES.get(model, (0.0, 0.0))
+        price = self.cfg.price_per_mtok or PRICES.get(model)
+        if price is None:
+            if not self._warned_price:
+                self._warned_price = True
+                self.log(f"  (no price known for {model}; cost shows $0, spend is capped at "
+                         f"{self.cfg.max_tokens:,} tokens. Set ai.price_per_mtok to track dollars.)")
+            return 0.0
+        pin, pout = price
         return usage.input_tokens / 1e6 * pin + usage.output_tokens / 1e6 * pout
 
     async def _ask(self, kind: str, system: str, user: str, schema: type[BaseModel]) -> BaseModel | None:
@@ -270,16 +358,41 @@ class Brain:
             return None
         if self.provider is None:
             return None
-        if self._cost >= self.cfg.max_cost_usd:
-            self.log(f"  (AI spend cap ${self.cfg.max_cost_usd:.2f} reached; skipping further AI requests)")
+        if self._cost >= self.cfg.max_cost_usd or self._tokens >= self.cfg.max_tokens:
+            self.log("  (AI spend cap reached; skipping further AI requests)")
             return None
-        text, usage = await self.provider.complete(system, user, schema)
+        text, usage = await self._complete_with_retries(system, user, schema)
         cost = self._price(usage)
         self._calls += 1
         self._cost += cost
+        self._tokens += usage.input_tokens + usage.output_tokens
         if self.cassette and self.cassette.mode == "record":
             self.cassette.put(key, {"kind": kind, "text": text, "cost_usd": cost, "model": self.provider.model})
         return schema.model_validate_json(text)
+
+    async def _complete_with_retries(self, system: str, user: str, schema: type[BaseModel]) -> tuple[str, _Usage]:
+        """Retry overloaded/rate-limited calls; move to a fallback model if the model stays down."""
+        provider = self.provider
+        assert provider is not None
+        while True:
+            last: BaseException | None = None
+            for delay in (0, 4, 15):
+                if delay:
+                    await asyncio.sleep(delay)
+                try:
+                    return await provider.complete(system, user, schema)
+                except Exception as exc:  # noqa: BLE001 - classified below
+                    last = exc
+                    if not _TRANSIENT.search(_status(exc)):
+                        break
+            detail = _status(last)
+            gone = _MODEL_GONE.search(detail) or _TRANSIENT.search(detail)
+            if gone and provider.fallbacks:
+                nxt = provider.fallbacks.pop(0)
+                self.log(f"  ({provider.model} unavailable: {detail.strip()[:120]}; switching to {nxt})")
+                provider.model = nxt
+                continue
+            raise last  # type: ignore[misc]
 
     async def suggest_mutants(self, framework: str, files: dict[str, str], targets: dict[str, list[int]],
                               intent: str, count: int) -> list[Mutant]:
@@ -345,14 +458,20 @@ class Brain:
 
 def make_brain(cfg: AIConfig, log: Log, dry_run: bool = False) -> Brain | None:
     """Return a Brain, or None when AI is off or no credentials are available."""
+    if cfg.provider == "auto":
+        from .config import pick_provider
+
+        cfg.provider = pick_provider()
     if cfg.provider == "none":
         return None
     if cfg.replay:
         return Brain(cfg, None, Cassette(cfg.replay, "replay"), log)
-    providers = {"anthropic": AnthropicProvider, "gemini": GeminiProvider,
-                 "openai-compatible": OpenAICompatibleProvider}
+    if cfg.provider not in PROVIDERS:
+        log(f"AI off: unknown provider {cfg.provider!r}. Choose one of: {', '.join(PROVIDERS)}")
+        return None
+    cls = {"anthropic": AnthropicProvider, "gemini": GeminiProvider}.get(cfg.provider, OpenAICompatibleProvider)
     try:
-        provider = providers[cfg.provider](cfg)
+        provider = cls(cfg)
     except AIUnavailable as exc:
         if dry_run:
             return Brain(cfg, None, None, log, dry_run=True)

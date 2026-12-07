@@ -50,6 +50,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         cfg.ai.provider = args.provider
     if args.model:
         cfg.ai.model = args.model
+        cfg.ai.fallback_models = []
     if args.replay:
         cfg.ai.replay = args.replay
     if args.record:
@@ -109,7 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--output", help="write the report to this file")
     run.add_argument("--json-output", help="also write the JSON report here")
     run.add_argument("--no-ai", action="store_true", help="rule-based bugs only; never call a model")
-    run.add_argument("--provider", choices=["anthropic", "gemini", "openai-compatible", "none"])
+    run.add_argument("--provider", help="anthropic, gemini, openai, openrouter, groq, deepseek, mistral, xai, "
+                     "together, fireworks, ollama, openai-compatible, or none (default: the first API key found)")
     run.add_argument("--model", help="model name for the chosen provider")
     run.add_argument("--intent", help="what the PR is meant to do (PR title/description)")
     run.add_argument("--replay", help="use saved AI responses from this file (no API calls)")
