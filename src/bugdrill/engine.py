@@ -212,7 +212,8 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
         results.sort(key=lambda r: (r.mutant.file, r.mutant.start_line, r.mutant.id))
         report.results.extend(results)
     except AdapterFailure as exc:
-        report.warnings.append(str(exc))
+        report.status = "skipped"
+        report.reason = str(exc).split(": ", 1)[-1]
     finally:
         if not clients:
             clients.append((main_ws, client))

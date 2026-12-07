@@ -154,6 +154,12 @@ class PytestAdapter:
                     "BUGDRILL_TRACE_OUT": trace_out,
                 },
             )
+            if "No module named pytest" in run["output_tail"]:
+                raise AdapterError(
+                    f"pytest isn't installed in the project's Python ({self.python}). Install your test "
+                    "dependencies there, or point bugdrill at the right interpreter with "
+                    "[adapters.pytest] options = { python = \"/path/to/python\" } in .bugdrill.toml."
+                )
             trace: dict[str, dict[str, list[str]]] = {}
             if os.path.exists(trace_out):
                 with open(trace_out, encoding="utf-8") as fh:
