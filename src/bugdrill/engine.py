@@ -1,0 +1,346 @@
+"""The core run: read the diff, plant bugs in throwaway copies, run the tests, report.
+
+Core rule: the AI suggests, running the tests decides. Nothing reaches the report as a
+"missed bug" unless a real test run backs it up.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import fnmatch
+import hashlib
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Protocol
+
+from . import __version__, gitdiff, risk
+from .adapters import AdapterClient, AdapterFailure, AdapterSpec, owns, resolve
+from .config import Config
+from .models import Finding, Mutant, MutantResult, Report, SuggestedTest, Uncovered
+from .workspace import Workspace, WorkspacePool
+
+Log = Callable[[str], None]
+
+
+class Brain(Protocol):
+    """The AI side. It only ever *suggests*; the engine verifies everything by running tests."""
+
+    async def suggest_mutants(self, framework: str, files: dict[str, str], targets: dict[str, list[int]],
+                              intent: str, count: int) -> list[Mutant]: ...
+
+    async def suggest_test(self, framework: str, mutant: Mutant, original: str, file_text: str,
+                           test_examples: dict[str, str]) -> str | None: ...
+
+    @property
+    def calls(self) -> int: ...
+
+    @property
+    def cost_usd(self) -> float: ...
+
+
+@dataclass
+class Group:
+    """The changed files owned by one adapter."""
+
+    spec: AdapterSpec
+    sources: dict[str, list[int]] = field(default_factory=dict)
+    tests: list[str] = field(default_factory=list)
+
+
+async def run(repo: Path, cfg: Config, brain: Brain | None = None, intent: str = "",
+              log: Log = lambda _m: None, verbose: bool = False) -> Report:
+    started = time.monotonic()
+    report = Report(version=__version__, ai_enabled=brain is not None)
+    repo = gitdiff.repo_root(repo)
+    base = cfg.base or gitdiff.default_base(repo)
+    changes = gitdiff.collect(repo, base)
+    report.base, report.head = base, changes.head[:12]
+    report.changed_files = len(changes.files)
+    if not changes.files:
+        report.status, report.reason = "no-changes", f"No changes compared with {base}."
+        return report
+
+    specs, unsupported = resolve(repo, cfg)
+    report.unsupported = unsupported
+    if not specs:
+        report.status = "skipped"
+        report.reason = (
+            "No supported test framework found"
+            + (f" (detected without an adapter yet: {', '.join(unsupported)})" if unsupported else "")
+            + "."
+        )
+        return report
+
+    pool = WorkspacePool(repo)
+    try:
+        for spec in specs:
+            await _run_framework(repo, cfg, spec, changes, pool, report, brain, intent, log, verbose)
+    finally:
+        pool.cleanup()
+
+    s = report.stats
+    s.planted = sum(1 for r in report.results if r.outcome != "invalid")
+    s.caught = sum(1 for r in report.results if r.outcome == "caught")
+    s.missed = sum(1 for r in report.results if r.outcome == "missed")
+    s.unconfirmed = sum(1 for r in report.results if r.outcome == "unconfirmed")
+    s.invalid = sum(1 for r in report.results if r.outcome == "invalid")
+    s.duration_s = round(time.monotonic() - started, 1)
+    if brain is not None:
+        s.ai_calls, s.ai_cost_usd = brain.calls, round(brain.cost_usd, 4)
+    if not report.frameworks and report.status == "ok":
+        report.status, report.reason = "skipped", "No changed files belong to a supported test framework."
+    return report
+
+
+async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gitdiff.Changes,
+                         pool: WorkspacePool, report: Report, brain: Brain | None, intent: str,
+                         log: Log, verbose: bool) -> None:
+    main_ws = pool.create()
+    client = AdapterClient(spec, main_ws.root, verbose)
+    clients: list[tuple[Workspace, AdapterClient]] = []
+    try:
+        await client.start()
+        group = Group(spec)
+        for path, lines in changes.added.items():
+            if not owns(spec, client.patterns, path):
+                continue
+            if (await client.request("is_test_file", {"path": path}))["is_test"]:
+                group.tests.append(path)
+            elif not any(fnmatch.fnmatch(path, pat) for pat in cfg.exclude):
+                group.sources[path] = sorted(set(lines))
+        deleted_tests = [
+            p for p in changes.deleted_files
+            if owns(spec, client.patterns, p) and (await client.request("is_test_file", {"path": p}))["is_test"]
+        ]
+        if not group.sources and not group.tests and not deleted_tests:
+            return
+        report.frameworks.append(spec.name)
+        log(f"[{spec.name}] {len(group.sources)} changed source file(s), {len(group.tests) + len(deleted_tests)} changed test file(s)")
+
+        # 1. Weakened tests: fixed rules on the test diff (layer 1).
+        if client.capabilities.get("weakening_rules") and (group.tests or deleted_tests):
+            files = [
+                {"path": p, "old": gitdiff.show(repo, changes.merge_base, p),
+                 "new": (repo / p).read_text(encoding="utf-8") if (repo / p).exists() else None}
+                for p in group.tests + deleted_tests
+            ]
+            found = await client.request("weakening", {"files": files})
+            report.findings.extend(Finding(**f) for f in found["findings"])
+
+        if not group.sources:
+            return
+
+        # 2. Baseline: run the suite once on the real code, recording which tests reach which lines.
+        log(f"[{spec.name}] running the test suite once on your real code…")
+        cov = await client.request("coverage", {
+            "files": group.sources, "block_network": cfg.block_network, "allow_hosts": cfg.allow_hosts,
+        })
+        if cov["status"] != "passed":
+            report.status = "skipped"
+            report.reason = (
+                f"The {spec.name} tests don't pass on the unmodified code (status: {cov['status']}), "
+                "so bugdrill can't tell whether they catch planted bugs. Fix the failing tests first."
+            )
+            if cov.get("output_tail"):
+                report.warnings.append(cov["output_tail"][-1500:])
+            return
+        baseline_s = float(cov.get("duration_s") or 10.0)
+        timeout_s = cfg.timeout_s or max(30.0, baseline_s * 2 + 10)
+        reached: dict[str, dict[int, list[str]]] = {
+            f: {int(line): ids for line, ids in per.items()} for f, per in cov["lines"].items()
+        }
+        total_exec = sum(len(v) for v in reached.values())
+        if total_exec and not any(ids for per in reached.values() for ids in per.values()) and cov.get("tests_run", 0):
+            report.warnings.append(
+                f"[{spec.name}] Tests ran but never executed the changed lines in the working copy. "
+                "If your package is installed from another path (e.g. an editable install elsewhere), "
+                "bugdrill's copy may be shadowed."
+            )
+        for f, per in reached.items():
+            report.uncovered.extend(_uncovered_ranges(main_ws, f, per))
+        targets = {f: sorted(l for l, ids in per.items() if ids) for f, per in reached.items()}
+        targets = {f: ls for f, ls in targets.items() if ls}
+        if not targets:
+            return
+
+        # 3. Candidate bugs: fixed rules from the adapter, plus AI ideas tailored to the change.
+        candidates: list[Mutant] = []
+        if client.capabilities.get("rule_mutants"):
+            found = await client.request("rule_mutants", {"targets": targets})
+            candidates += [Mutant(**m, source="rule") for m in found["mutants"]]
+        if brain is not None:
+            files_text = {f: main_ws.read(f) for f in targets}
+            try:
+                ai_mutants = await brain.suggest_mutants(spec.name, files_text, targets, intent, cfg.ai.bug_ideas)
+                candidates += [_clip(m, targets) for m in ai_mutants if _clip(m, targets) is not None]  # type: ignore[misc]
+            except Exception as exc:  # noqa: BLE001 - AI trouble must never break the run
+                report.warnings.append(f"AI bug suggestions skipped: {exc}")
+        for m in candidates:
+            original = "".join(main_ws.read(m.file).splitlines(keepends=True)[m.start_line - 1 : m.end_line])
+            m.risk = risk.score(m, original)
+            m.id = hashlib.sha1(f"{m.file}:{m.start_line}:{m.end_line}:{m.replacement}".encode()).hexdigest()[:8]
+        candidates = _dedupe(candidates)
+        chosen = risk.select(candidates, cfg.budget)
+        log(f"[{spec.name}] planting {len(chosen)} of {len(candidates)} candidate bugs "
+            f"({sum(m.source == 'ai' for m in chosen)} from AI) across {cfg.workers} worker(s)…")
+
+        # 4. Plant each bug in a throwaway copy and run only the tests that reach it.
+        workers = max(1, min(cfg.workers, len(chosen)))
+        clients.append((main_ws, client))
+        for _ in range(workers - 1):
+            ws = pool.create()
+            c = AdapterClient(spec, ws.root, verbose)
+            await c.start()
+            clients.append((ws, c))
+        queue: asyncio.Queue[Mutant] = asyncio.Queue()
+        for m in chosen:
+            queue.put_nowait(m)
+        results: list[MutantResult] = []
+
+        async def worker(ws: Workspace, c: AdapterClient) -> None:
+            while not queue.empty():
+                m = queue.get_nowait()
+                res = await _try_mutant(ws, c, spec.name, m, reached, cfg, timeout_s)
+                if res.outcome == "unconfirmed" and brain is not None and c.capabilities.get("write_test"):
+                    await _prove(ws, c, spec.name, m, res, reached, brain, cfg, timeout_s)
+                results.append(res)
+                log(f"  {_icon(res.outcome)} {m.file}:{m.start_line} {m.pattern}: {res.outcome}")
+
+        await asyncio.gather(*(worker(ws, c) for ws, c in clients))
+        results.sort(key=lambda r: (r.mutant.file, r.mutant.start_line, r.mutant.id))
+        report.results.extend(results)
+    except AdapterFailure as exc:
+        report.warnings.append(str(exc))
+    finally:
+        if not clients:
+            clients.append((main_ws, client))
+        await asyncio.gather(*(c.close() for _, c in clients), return_exceptions=True)
+
+
+async def _try_mutant(ws: Workspace, c: AdapterClient, framework: str, m: Mutant,
+                      reached: dict[str, dict[int, list[str]]], cfg: Config, timeout_s: float) -> MutantResult:
+    original_text = ws.read(m.file)
+    original_lines = "".join(original_text.splitlines(keepends=True)[m.start_line - 1 : m.end_line])
+    res = MutantResult(mutant=m, framework=framework, outcome="invalid", original=original_lines)
+    per_line = reached.get(m.file, {})
+    tests = sorted({t for line in range(m.start_line, m.end_line + 1) for t in per_line.get(line, [])})
+    if not tests:
+        res.note = "no test reaches these lines"
+        return res
+    try:
+        ws.apply(m.file, m.start_line, m.end_line, m.replacement)
+        if c.capabilities.get("syntax_check"):
+            syntax = await c.request("check_syntax", {"file": m.file})
+            if not syntax["ok"]:
+                res.note = f"planted bug doesn't compile: {syntax['error']}"
+                return res
+        run = await c.request("run_tests", {
+            "tests": tests, "timeout_s": timeout_s, "block_network": cfg.block_network,
+            "allow_hosts": cfg.allow_hosts, "fail_fast": True,
+        }, timeout=timeout_s + 60)
+        res.tests_run = len(tests)
+        res.duration_s = float(run.get("duration_s") or 0)
+        if run["status"] == "passed":
+            res.outcome = "unconfirmed"
+            res.note = "all reaching tests still pass"
+        elif run["status"] in ("failed", "error", "timeout"):
+            res.outcome = "caught"
+            res.caught_by = run.get("failed", [])[:3]
+            if run["status"] != "failed":
+                res.note = f"tests ended with status {run['status']}"
+        return res
+    finally:
+        ws.write(m.file, original_text)
+
+
+async def _prove(ws: Workspace, c: AdapterClient, framework: str, m: Mutant, res: MutantResult,
+                 reached: dict[str, dict[int, list[str]]], brain: Brain, cfg: Config, timeout_s: float) -> None:
+    """Turn an unconfirmed survivor into a proven miss: an AI-written test must FAIL on the
+    bugged copy and PASS on the real code. Otherwise it stays unconfirmed."""
+    tests = sorted({t for line in range(m.start_line, m.end_line + 1) for t in reached.get(m.file, {}).get(line, [])})
+    examples: dict[str, str] = {}
+    for t in tests[:2]:
+        path = t.split("::", 1)[0]
+        if path not in examples and ws.path(path).exists():
+            examples[path] = ws.read(path)
+    original_text = ws.read(m.file)
+    try:
+        code = await brain.suggest_test(framework, m, res.original, original_text, examples)
+    except Exception as exc:  # noqa: BLE001
+        res.note = f"could not ask the AI for a proof test: {exc}"
+        return
+    if not code:
+        return
+    written = await c.request("write_test", {"code": code, "near_file": m.file, "name": f"bugdrill_probe_{m.id}"})
+    test_path = written["path"]
+    try:
+        if not written.get("tests"):
+            res.note = "AI test had no runnable test function"
+            return
+        run_args = {"tests": written["tests"], "timeout_s": timeout_s, "block_network": cfg.block_network,
+                    "allow_hosts": cfg.allow_hosts, "fail_fast": False}
+        on_real = await c.request("run_tests", run_args, timeout=timeout_s + 60)
+        ws.apply(m.file, m.start_line, m.end_line, m.replacement)
+        try:
+            on_bug = await c.request("run_tests", run_args, timeout=timeout_s + 60)
+        finally:
+            ws.write(m.file, original_text)
+        passes_real = on_real["status"] == "passed"
+        fails_bug = on_bug["status"] == "failed"
+        if passes_real and fails_bug:
+            res.outcome = "missed"
+            res.note = "proven: a test exists that tells the real code from the bugged one, and your tests don't have it"
+            res.suggested_test = SuggestedTest(code=code, path=test_path, fails_on_bug=True, passes_on_real_code=True)
+        else:
+            res.note = (
+                "not proven: the AI's test "
+                + ("didn't pass on the real code" if not passes_real else "didn't fail on the bugged copy")
+            )
+    finally:
+        p = ws.path(test_path)
+        if p.exists():
+            p.unlink()
+
+
+def _clip(m: Mutant, targets: dict[str, list[int]]) -> Mutant | None:
+    """AI bugs must stay inside changed lines that tests reach."""
+    lines = set(targets.get(m.file, []))
+    if not lines or not any(l in lines for l in range(m.start_line, m.end_line + 1)):
+        return None
+    if m.end_line - m.start_line > 15:
+        return None
+    return m
+
+
+def _dedupe(mutants: list[Mutant]) -> list[Mutant]:
+    seen: set[tuple[str, int, int, str]] = set()
+    out = []
+    for m in mutants:
+        key = (m.file, m.start_line, m.end_line, m.replacement.strip())
+        if key not in seen:
+            seen.add(key)
+            out.append(m)
+    return out
+
+
+def _uncovered_ranges(ws: Workspace, f: str, per: dict[int, list[str]]) -> list[Uncovered]:
+    lines = sorted(l for l, ids in per.items() if not ids)
+    if not lines:
+        return []
+    text = ws.read(f).splitlines()
+    out: list[Uncovered] = []
+    start = prev = lines[0]
+    for l in lines[1:] + [None]:  # type: ignore[list-item]
+        if l is not None and l == prev + 1:
+            prev = l
+            continue
+        snippet = "\n".join(text[start - 1 : prev])
+        out.append(Uncovered(file=f, start_line=start, end_line=prev, snippet=snippet[:400]))
+        if l is not None:
+            start = prev = l
+    return out
+
+
+def _icon(outcome: str) -> str:
+    return {"caught": "✅", "missed": "❌", "unconfirmed": "❔", "invalid": "·", "error": "⚠️"}.get(outcome, "?")
