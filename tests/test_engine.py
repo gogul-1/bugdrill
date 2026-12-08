@@ -35,6 +35,8 @@ class FakeBrain:
     def __init__(self, test_code: str) -> None:
         self.test_code = test_code
         self._calls = 0
+        self.tokens = 0
+        self.stopped = None
 
     @property
     def calls(self) -> int:
