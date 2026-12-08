@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -102,8 +103,44 @@ class AIUnavailable(RuntimeError):
     pass
 
 
-_TRANSIENT = re.compile(r"\b(429|500|502|503|504|529)\b|overloaded|unavailable|resource_exhausted|rate.?limit|timeout",
+_QUOTA = re.compile(r"\b429\b|resource_exhausted|rate.?limit|quota|too many requests", re.IGNORECASE)
+_TRANSIENT = re.compile(r"\b(500|502|503|504|529)\b|overloaded|unavailable|high demand|timeout|timed out",
                         re.IGNORECASE)
+_DAILY = re.compile(r"per.?day|daily", re.IGNORECASE)
+_RETRY_IN = re.compile(r"retry(?:Delay)?['\"]?\s*(?:in|:)?\s*['\"]?(\d+(?:\.\d+)?)\s*s", re.IGNORECASE)
+
+
+class Limiter:
+    """Caps AI requests in flight. Halves the cap when the provider says we're over quota,
+    and creeps back up after a run of successes."""
+
+    def __init__(self, limit: int) -> None:
+        self.max = max(1, limit)
+        self.limit = self.max
+        self.active = 0
+        self.ok_streak = 0
+        self._cond = asyncio.Condition()
+
+    async def __aenter__(self) -> None:
+        async with self._cond:
+            await self._cond.wait_for(lambda: self.active < self.limit)
+            self.active += 1
+
+    async def __aexit__(self, *exc: object) -> None:
+        async with self._cond:
+            self.active -= 1
+            self._cond.notify_all()
+
+    def over_quota(self) -> int:
+        self.limit = max(1, self.limit // 2)
+        self.ok_streak = 0
+        return self.limit
+
+    def success(self) -> None:
+        self.ok_streak += 1
+        if self.limit < self.max and self.ok_streak >= 2 * self.limit:
+            self.limit += 1
+            self.ok_streak = 0
 _MODEL_GONE = re.compile(r"\b404\b|not.?found|no longer available|does not exist|unknown model", re.IGNORECASE)
 
 
@@ -318,11 +355,18 @@ class Brain:
         self._cost = 0.0
         self._tokens = 0
         self._warned_price = False
+        self._quota_waited = 0.0
+        self.stopped: str | None = None  # why AI was turned off mid-run, shown in the report
+        self._slots = Limiter(cfg.concurrency)
         self.masked = 0
 
     @property
     def calls(self) -> int:
         return self._calls
+
+    @property
+    def tokens(self) -> int:
+        return self._tokens
 
     @property
     def cost_usd(self) -> float:
@@ -351,48 +395,86 @@ class Brain:
                 return None
             self._calls += 1
             self._cost += hit.get("cost_usd", 0.0)
+            self._tokens += hit.get("tokens", 0)
             return schema.model_validate_json(hit["text"])
         if self.dry_run:
             self.log(f"--- dry run: would send this {kind} request to {self.provider.name if self.provider else 'AI'} ---")
             self.log(system + "\n\n" + user)
             return None
-        if self.provider is None:
+        if self.provider is None or self.stopped:
             return None
         if self._cost >= self.cfg.max_cost_usd or self._tokens >= self.cfg.max_tokens:
             self.log("  (AI spend cap reached; skipping further AI requests)")
             return None
-        text, usage = await self._complete_with_retries(system, user, schema)
+        async with self._slots:
+            if self._cost >= self.cfg.max_cost_usd or self._tokens >= self.cfg.max_tokens:
+                return None
+            started = time.monotonic()
+            text, usage = await self._complete_with_retries(system, user, schema)
+            self.log(f"  (AI {kind} answer from {self.provider.model} in {time.monotonic() - started:.0f}s)")
         cost = self._price(usage)
         self._calls += 1
         self._cost += cost
         self._tokens += usage.input_tokens + usage.output_tokens
         if self.cassette and self.cassette.mode == "record":
-            self.cassette.put(key, {"kind": kind, "text": text, "cost_usd": cost, "model": self.provider.model})
+            self.cassette.put(key, {"kind": kind, "text": text, "cost_usd": cost, "model": self.provider.model,
+                                    "tokens": usage.input_tokens + usage.output_tokens})
         return schema.model_validate_json(text)
 
+    def _stop(self, reason: str) -> None:
+        if not self.stopped:
+            self.stopped = reason
+            self.log(f"  (AI turned off for the rest of this run: {reason})")
+
     async def _complete_with_retries(self, system: str, user: str, schema: type[BaseModel]) -> tuple[str, _Usage]:
-        """Retry overloaded/rate-limited calls; move to a fallback model if the model stays down."""
+        """Over quota: wait as long as the provider asks and send fewer requests at once, keeping the
+        model (a per-minute quota belongs to the key). A daily quota moves to a fallback model, which
+        has its own quota, or turns AI off. Total quota waiting per run is capped by ai.quota_wait_s,
+        so a used-up key never hangs CI. Overloaded: retry, then fall back. Retired model: fall back."""
         provider = self.provider
         assert provider is not None
+        overload_tries = 0
         while True:
-            last: BaseException | None = None
-            for delay in (0, 4, 15):
-                if delay:
-                    await asyncio.sleep(delay)
-                try:
-                    return await provider.complete(system, user, schema)
-                except Exception as exc:  # noqa: BLE001 - classified below
-                    last = exc
-                    if not _TRANSIENT.search(_status(exc)):
-                        break
-            detail = _status(last)
-            gone = _MODEL_GONE.search(detail) or _TRANSIENT.search(detail)
-            if gone and provider.fallbacks:
-                nxt = provider.fallbacks.pop(0)
-                self.log(f"  ({provider.model} unavailable: {detail.strip()[:120]}; switching to {nxt})")
-                provider.model = nxt
-                continue
-            raise last  # type: ignore[misc]
+            if self.stopped:
+                raise AIUnavailable(self.stopped)
+            try:
+                result = await provider.complete(system, user, schema)
+                self._slots.success()
+                return result
+            except Exception as exc:  # noqa: BLE001 - classified below
+                detail = _status(exc)
+                if _QUOTA.search(detail):
+                    if _DAILY.search(detail):
+                        if provider.fallbacks:
+                            nxt = provider.fallbacks.pop(0)
+                            self.log(f"  (daily quota for {provider.model} used up; switching to {nxt})")
+                            provider.model = nxt
+                            continue
+                        self._stop(f"the daily {provider.name} quota for this API key is used up")
+                        raise AIUnavailable(self.stopped) from exc
+                    m = _RETRY_IN.search(detail)
+                    wait = min(60.0, float(m.group(1)) + 1) if m else 15.0
+                    if self._quota_waited + wait > self.cfg.quota_wait_s:
+                        self._stop(f"still over the {provider.name} quota after waiting "
+                                   f"{self._quota_waited:.0f}s; the key's limit may be used up")
+                        raise AIUnavailable(self.stopped) from exc
+                    self._quota_waited += wait
+                    limit = self._slots.over_quota()
+                    self.log(f"  (over the {provider.name} quota for this key; waiting {wait:.0f}s, "
+                             f"now {limit} AI request(s) at a time)")
+                    await asyncio.sleep(wait)
+                    continue
+                if _TRANSIENT.search(detail) and overload_tries < 2:
+                    overload_tries += 1
+                    await asyncio.sleep(4 * overload_tries)
+                    continue
+                if (_TRANSIENT.search(detail) or _MODEL_GONE.search(detail)) and provider.fallbacks:
+                    nxt = provider.fallbacks.pop(0)
+                    self.log(f"  ({provider.model} unavailable: {detail.strip()[:100]}; switching to {nxt})")
+                    provider.model = nxt
+                    overload_tries = 0
+                    continue
+                raise
 
     async def suggest_mutants(self, framework: str, files: dict[str, str], targets: dict[str, list[int]],
                               intent: str, count: int) -> list[Mutant]:

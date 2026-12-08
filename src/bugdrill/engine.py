@@ -88,7 +88,10 @@ async def run(repo: Path, cfg: Config, brain: Brain | None = None, intent: str =
     s.invalid = sum(1 for r in report.results if r.outcome == "invalid")
     s.duration_s = round(time.monotonic() - started, 1)
     if brain is not None:
-        s.ai_calls, s.ai_cost_usd = brain.calls, round(brain.cost_usd, 4)
+        s.ai_calls, s.ai_cost_usd, s.ai_tokens = brain.calls, round(brain.cost_usd, 4), brain.tokens
+        if getattr(brain, "stopped", None):
+            report.warnings.append(f"AI was turned off partway through: {brain.stopped}. "
+                                   "Results use rule-based bugs; survivors without a proof stay unconfirmed.")
     if not report.frameworks and report.status == "ok":
         report.status, report.reason = "skipped", "No changed files belong to a supported test framework."
     return report
@@ -132,6 +135,14 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
         if not group.sources:
             return
 
+        # AI bug ideas take the longest, so ask now (for all changed lines) while the baseline runs;
+        # ideas on lines no test reaches are dropped afterwards.
+        ai_task: asyncio.Task | None = None
+        if brain is not None:
+            files_text = {f: (repo / f).read_text(encoding="utf-8") for f in group.sources}
+            ai_task = asyncio.create_task(
+                brain.suggest_mutants(spec.name, files_text, group.sources, intent, cfg.ai.bug_ideas))
+
         # 2. Baseline: run the suite once on the real code, recording which tests reach which lines.
         log(f"[{spec.name}] running the test suite once on your real code…")
         cov = await client.request("coverage", {
@@ -145,6 +156,8 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
             )
             if cov.get("output_tail"):
                 report.warnings.append(cov["output_tail"][-1500:])
+            if ai_task is not None:
+                ai_task.cancel()
             return
         baseline_s = float(cov.get("duration_s") or 10.0)
         timeout_s = cfg.timeout_s or max(30.0, baseline_s * 2 + 10)
@@ -163,6 +176,8 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
         targets = {f: sorted(l for l, ids in per.items() if ids) for f, per in reached.items()}
         targets = {f: ls for f, ls in targets.items() if ls}
         if not targets:
+            if ai_task is not None:
+                ai_task.cancel()
             return
 
         # 3. Candidate bugs: fixed rules from the adapter, plus AI ideas tailored to the change.
@@ -170,10 +185,9 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
         if client.capabilities.get("rule_mutants"):
             found = await client.request("rule_mutants", {"targets": targets})
             candidates += [Mutant(**m, source="rule") for m in found["mutants"]]
-        if brain is not None:
-            files_text = {f: main_ws.read(f) for f in targets}
+        if ai_task is not None:
             try:
-                ai_mutants = await brain.suggest_mutants(spec.name, files_text, targets, intent, cfg.ai.bug_ideas)
+                ai_mutants = await ai_task
                 candidates += [_clip(m, targets) for m in ai_mutants if _clip(m, targets) is not None]  # type: ignore[misc]
             except Exception as exc:  # noqa: BLE001 - AI trouble must never break the run
                 report.warnings.append(f"AI bug suggestions skipped: {exc}")
@@ -194,21 +208,25 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
             c = AdapterClient(spec, ws.root, verbose)
             await c.start()
             clients.append((ws, c))
-        queue: asyncio.Queue[Mutant] = asyncio.Queue()
-        for m in chosen:
-            queue.put_nowait(m)
+        # Copies are only held while tests run. Waiting for the AI holds nothing, so the AI
+        # requests for all survivors run at the same time (bounded by ai.concurrency).
+        free: asyncio.Queue[tuple[Workspace, AdapterClient]] = asyncio.Queue()
+        for pair in clients:
+            free.put_nowait(pair)
         results: list[MutantResult] = []
 
-        async def worker(ws: Workspace, c: AdapterClient) -> None:
-            while not queue.empty():
-                m = queue.get_nowait()
+        async def check(m: Mutant) -> None:
+            ws, c = await free.get()
+            try:
                 res = await _try_mutant(ws, c, spec.name, m, reached, cfg, timeout_s)
-                if res.outcome == "unconfirmed" and brain is not None and c.capabilities.get("write_test"):
-                    await _prove(ws, c, spec.name, m, res, reached, brain, cfg, timeout_s)
-                results.append(res)
-                log(f"  {_icon(res.outcome)} {m.file}:{m.start_line} {m.pattern}: {res.outcome}")
+            finally:
+                free.put_nowait((ws, c))
+            if res.outcome == "unconfirmed" and brain is not None and client.capabilities.get("write_test"):
+                await _prove(repo, free, spec.name, m, res, reached, brain, cfg, timeout_s)
+            results.append(res)
+            log(f"  {_icon(res.outcome)} {m.file}:{m.start_line} {m.pattern}: {res.outcome}")
 
-        await asyncio.gather(*(worker(ws, c) for ws, c in clients))
+        await asyncio.gather(*(check(m) for m in chosen))
         results.sort(key=lambda r: (r.mutant.file, r.mutant.start_line, r.mutant.id))
         report.results.extend(results)
     except AdapterFailure as exc:
@@ -256,7 +274,7 @@ async def _try_mutant(ws: Workspace, c: AdapterClient, framework: str, m: Mutant
         ws.write(m.file, original_text)
 
 
-async def _prove(ws: Workspace, c: AdapterClient, framework: str, m: Mutant, res: MutantResult,
+async def _prove(repo: Path, free: asyncio.Queue, framework: str, m: Mutant, res: MutantResult,
                  reached: dict[str, dict[int, list[str]]], brain: Brain, cfg: Config, timeout_s: float) -> None:
     """Turn an unconfirmed survivor into a proven miss: an AI-written test must FAIL on the
     bugged copy and PASS on the real code. Otherwise it stays unconfirmed."""
@@ -264,9 +282,9 @@ async def _prove(ws: Workspace, c: AdapterClient, framework: str, m: Mutant, res
     examples: dict[str, str] = {}
     for t in tests[:2]:
         path = t.split("::", 1)[0]
-        if path not in examples and ws.path(path).exists():
-            examples[path] = ws.read(path)
-    original_text = ws.read(m.file)
+        if path not in examples and (repo / path).exists():
+            examples[path] = (repo / path).read_text(encoding="utf-8")
+    original_text = (repo / m.file).read_text(encoding="utf-8")
     try:
         code = await brain.suggest_test(framework, m, res.original, original_text, examples)
     except Exception as exc:  # noqa: BLE001
@@ -274,6 +292,16 @@ async def _prove(ws: Workspace, c: AdapterClient, framework: str, m: Mutant, res
         return
     if not code:
         return
+    ws, c = await free.get()
+    try:
+        await _verify(ws, c, m, res, code, timeout_s, cfg)
+    finally:
+        free.put_nowait((ws, c))
+
+
+async def _verify(ws: Workspace, c: AdapterClient, m: Mutant, res: MutantResult, code: str,
+                  timeout_s: float, cfg: Config) -> None:
+    original_text = ws.read(m.file)
     written = await c.request("write_test", {"code": code, "near_file": m.file, "name": f"bugdrill_probe_{m.id}"})
     test_path = written["path"]
     try:

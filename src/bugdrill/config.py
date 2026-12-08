@@ -26,6 +26,8 @@ class AIConfig(BaseModel):
     base_url: str | None = None  # for openai-compatible / self-hosted models
     api_key_env: str | None = None
     max_cost_usd: float = 0.50
+    concurrency: int = 8  # AI requests in flight at once
+    quota_wait_s: float = 180.0  # most time per run spent waiting on quota limits before AI turns off
     max_tokens: int = 400_000  # hard cap per run, also applies when a model's price is unknown
     price_per_mtok: tuple[float, float] | None = None  # (input, output) USD, for models not in the table
     bug_ideas: int = 8  # AI-suggested bugs to request per run

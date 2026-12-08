@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from bugdrill import __version__, config, engine  # noqa: E402
 from bugdrill.ai import make_brain  # noqa: E402
+from bugdrill.cli import load_dotenv  # noqa: E402
 from bugdrill.demo import HERE as DEMO_DIR  # noqa: E402
 from bugdrill.demo import INTENT as DEMO_INTENT  # noqa: E402
 
@@ -114,6 +115,8 @@ def run_case(case: Path, mode: str, budget: int) -> dict:
             "valid_suggested_tests": sum(1 for t in tests if t.fails_on_bug and t.passes_on_real_code),
             "seconds": round(elapsed, 1),
             "ai_cost_usd": report.stats.ai_cost_usd,
+            "ai_calls": report.stats.ai_calls,
+            "ai_tokens": report.stats.ai_tokens,
             "outcomes": sorted((r.mutant.file, r.mutant.start_line, r.mutant.pattern, r.outcome)
                                for r in report.results if r.outcome != "invalid"),
         }
@@ -139,7 +142,7 @@ def render(rows: list[dict], consistency: dict[str, bool]) -> str:
                  "live": "With AI (live)"}[mode]
         part = [r for r in rows if r["mode"] == mode]
         out += [f"## {label}", "",
-                "| Case | Weak spots flagged | Proven with a verified test | False alarms | Weakened-test rules | Bugs planted / caught | Time | AI cost |",
+                "| Case | Weak spots flagged | Proven with a verified test | False alarms | Weakened-test rules | Bugs planted / caught | Time | AI calls / tokens |",
                 "|---|---|---|---|---|---|---|---|"]
         for r in part:
             exp, got = set(r["weakening_expected"]), set(r["weakening_found"])
@@ -149,7 +152,7 @@ def render(rows: list[dict], consistency: dict[str, bool]) -> str:
             proven = "–" if not r["weak_spots"] else f"{r['gaps_proven']}/{r['weak_spots']}"
             fa = f"{r['false_alarms']}/{r['strong_spots']}" if r["strong_spots"] else "–"
             out.append(f"| `{r['case']}` | {weak} | {proven} | {fa} | {rules} | {r['planted']} / {r['caught']} | "
-                       f"{r['seconds']}s | ${r['ai_cost_usd']:.3f} |")
+                       f"{r['seconds']}s | {r.get('ai_calls', 0)} / {r.get('ai_tokens', 0):,} |")
         totals = {k: sum(r[k] for r in part) for k in ("weak_spots", "gaps_flagged", "gaps_proven", "false_alarms", "strong_spots")}
         out += ["", f"**Total:** {totals['gaps_flagged']}/{totals['weak_spots']} weak spots flagged, "
                 f"{totals['gaps_proven']}/{totals['weak_spots']} proven, "
@@ -175,6 +178,7 @@ def main() -> None:
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--budget", type=int, default=15)
     args = p.parse_args()
+    load_dotenv(ROOT / ".env")
     modes = ["rules"]
     if not args.rules_only:
         if args.live:

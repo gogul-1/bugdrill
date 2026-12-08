@@ -96,3 +96,101 @@ def test_token_cap_stops_requests():
     brain = ai.Brain(config.AIConfig(provider="gemini", max_tokens=10), provider, None, log=lambda m: None)
     assert asyncio.run(brain._ask("t", "s", "u1", Answer)) is not None
     assert asyncio.run(brain._ask("t", "s", "u2", Answer)) is None
+
+
+class QuotaProvider(ai.Provider):
+    """Over quota twice, then answers. Must not switch model."""
+
+    name = "fake"
+
+    def __init__(self):
+        super().__init__(config.AIConfig(provider="gemini"))
+        self.calls = 0
+
+    async def complete(self, system, user, schema):
+        self.calls += 1
+        if self.calls <= 2:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED. Please retry in 1.5s. 'retryDelay': '1s'")
+        return '{"answer": 1}', ai._Usage(input_tokens=1, output_tokens=1)
+
+
+def test_quota_waits_and_slows_down_without_switching_model(monkeypatch):
+    waits = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(s):
+        waits.append(s)
+        await real_sleep(0)
+
+    monkeypatch.setattr(ai.asyncio, "sleep", fake_sleep)
+    provider = QuotaProvider()
+    brain = ai.Brain(config.AIConfig(provider="gemini", concurrency=8), provider, None, log=lambda m: None)
+    assert asyncio.run(brain._ask("t", "s", "u", Answer)).answer == 1
+    assert provider.model == ai.DEFAULT_MODELS["gemini"]
+    assert waits == [2.5, 2.5]
+    assert brain._slots.limit == 2
+
+
+def test_limiter_caps_requests_in_flight():
+    lim = ai.Limiter(2)
+    peak = 0
+
+    async def job():
+        nonlocal peak
+        async with lim:
+            peak = max(peak, lim.active)
+            await asyncio.sleep(0.01)
+
+    async def main():
+        await asyncio.gather(*(job() for _ in range(6)))
+
+    asyncio.run(main())
+    assert peak == 2
+
+
+class UsedUpProvider(ai.Provider):
+    """Always over quota."""
+
+    name = "fake"
+
+    def __init__(self, message):
+        super().__init__(config.AIConfig(provider="gemini", model="m"))
+        self.message = message
+        self.calls = 0
+
+    async def complete(self, system, user, schema):
+        self.calls += 1
+        raise RuntimeError(self.message)
+
+
+def _fast_sleep(monkeypatch):
+    real_sleep = asyncio.sleep
+    waited = []
+
+    async def fake_sleep(s):
+        waited.append(s)
+        await real_sleep(0)
+
+    monkeypatch.setattr(ai.asyncio, "sleep", fake_sleep)
+    return waited
+
+
+def test_used_up_key_turns_ai_off_instead_of_hanging(monkeypatch):
+    waited = _fast_sleep(monkeypatch)
+    provider = UsedUpProvider("429 RESOURCE_EXHAUSTED. Please retry in 40s.")
+    brain = ai.Brain(config.AIConfig(provider="gemini", quota_wait_s=100), provider, None, log=lambda m: None)
+    with pytest.raises(ai.AIUnavailable):
+        asyncio.run(brain._ask("t", "s", "u", Answer))
+    assert sum(waited) <= 100 and brain.stopped
+    calls = provider.calls
+    assert asyncio.run(brain._ask("t", "s", "u2", Answer)) is None  # no more requests once stopped
+    assert provider.calls == calls
+
+
+def test_daily_quota_stops_at_once(monkeypatch):
+    waited = _fast_sleep(monkeypatch)
+    provider = UsedUpProvider("429 RESOURCE_EXHAUSTED quotaId: GenerateRequestsPerDayPerProjectPerModel")
+    brain = ai.Brain(config.AIConfig(provider="gemini"), provider, None, log=lambda m: None)
+    with pytest.raises(ai.AIUnavailable):
+        asyncio.run(brain._ask("t", "s", "u", Answer))
+    assert provider.calls == 1 and waited == [] and "daily" in brain.stopped

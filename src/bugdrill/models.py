@@ -67,6 +67,7 @@ class Stats(BaseModel):
     duration_s: float = 0.0
     ai_calls: int = 0
     ai_cost_usd: float = 0.0
+    ai_tokens: int = 0
 
 
 class Report(BaseModel):
