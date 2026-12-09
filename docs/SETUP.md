@@ -72,7 +72,7 @@ Common options:
 | `--provider groq --model <name>` | Choose the provider and model for this run |
 | `-v` | Show each planted bug as it runs |
 
-To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.1.0`.
+To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.1.1`.
 
 **Install it permanently instead (optional):**
 
@@ -114,7 +114,7 @@ jobs:
       # Install whatever your tests need, exactly as in your normal CI:
       - run: pip install -r requirements.txt pytest
 
-      - uses: gogul-1/bugdrill@v0.1.0
+      - uses: gogul-1/bugdrill@v0.1.1
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```

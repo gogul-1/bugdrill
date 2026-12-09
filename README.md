@@ -62,7 +62,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest   # whatever your tests need
-      - uses: gogul-1/bugdrill@v0.1.0
+      - uses: gogul-1/bugdrill@v0.1.1
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional
 ```
