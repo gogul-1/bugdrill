@@ -7,7 +7,7 @@
    "mode": "rules",
    "weak_spots": 5,
    "gaps_flagged": 4,
-   "gaps_proven": 1,
+   "gaps_proven": 0,
    "strong_spots": 0,
    "false_alarms": 0,
    "unconfirmed_on_strong": 0,
@@ -18,8 +18,10 @@
    "missed": 0,
    "unconfirmed": 3,
    "valid_suggested_tests": 0,
-   "seconds": 2.2,
+   "seconds": 2.4,
    "ai_cost_usd": 0.0,
+   "ai_calls": 0,
+   "ai_tokens": 0,
    "outcomes": [
     [
      "app/limits.py",
@@ -122,8 +124,10 @@
    "missed": 0,
    "unconfirmed": 11,
    "valid_suggested_tests": 0,
-   "seconds": 2.1,
+   "seconds": 2.5,
    "ai_cost_usd": 0.0,
+   "ai_calls": 0,
+   "ai_tokens": 0,
    "outcomes": [
     [
      "shop/orders.py",
@@ -234,8 +238,10 @@
    "missed": 0,
    "unconfirmed": 0,
    "valid_suggested_tests": 0,
-   "seconds": 1.4,
+   "seconds": 1.8,
    "ai_cost_usd": 0.0,
+   "ai_calls": 0,
+   "ai_tokens": 0,
    "outcomes": [
     [
      "calc/money.py",
@@ -312,8 +318,10 @@
    "missed": 0,
    "unconfirmed": 4,
    "valid_suggested_tests": 0,
-   "seconds": 1.4,
+   "seconds": 1.5,
    "ai_cost_usd": 0.0,
+   "ai_calls": 0,
+   "ai_tokens": 0,
    "outcomes": [
     [
      "inv/stock.py",
@@ -346,12 +354,415 @@
      "unconfirmed"
     ]
    ]
+  },
+  {
+   "case": "ratelimit",
+   "description": "Sliding-window rate limiter. Tests never check the exact limit, window expiry, case-insensitive keys or the abuse log.",
+   "mode": "live",
+   "weak_spots": 5,
+   "gaps_flagged": 5,
+   "gaps_proven": 4,
+   "strong_spots": 0,
+   "false_alarms": 0,
+   "unconfirmed_on_strong": 0,
+   "weakening_expected": [],
+   "weakening_found": [],
+   "planted": 15,
+   "caught": 9,
+   "missed": 6,
+   "unconfirmed": 0,
+   "valid_suggested_tests": 6,
+   "seconds": 78.5,
+   "ai_cost_usd": 0.0,
+   "ai_calls": 7,
+   "ai_tokens": 6680,
+   "outcomes": [
+    [
+     "app/limits.py",
+     20,
+     "remove-guard",
+     "missed"
+    ],
+    [
+     "app/limits.py",
+     22,
+     "inverted-condition",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     22,
+     "off-by-one",
+     "missed"
+    ],
+    [
+     "app/limits.py",
+     22,
+     "wrong-arithmetic",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     22,
+     "wrong-logic",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     22,
+     "wrong-logic",
+     "missed"
+    ],
+    [
+     "app/limits.py",
+     24,
+     "missing-side-effect",
+     "missed"
+    ],
+    [
+     "app/limits.py",
+     24,
+     "off-by-one",
+     "missed"
+    ],
+    [
+     "app/limits.py",
+     25,
+     "missing-side-effect",
+     "missed"
+    ],
+    [
+     "app/limits.py",
+     26,
+     "wrong-return",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     26,
+     "wrong-return",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     27,
+     "missing-side-effect",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     27,
+     "missing-side-effect",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     28,
+     "flipped-flag",
+     "caught"
+    ],
+    [
+     "app/limits.py",
+     28,
+     "wrong-return",
+     "caught"
+    ]
+   ]
+  },
+  {
+   "case": "shop",
+   "description": "Discounts and refunds written by an AI agent together with its own tests (the demo).",
+   "mode": "live",
+   "weak_spots": 5,
+   "gaps_flagged": 5,
+   "gaps_proven": 5,
+   "strong_spots": 0,
+   "false_alarms": 0,
+   "unconfirmed_on_strong": 0,
+   "weakening_expected": [
+    "test-skipped"
+   ],
+   "weakening_found": [
+    "test-skipped"
+   ],
+   "planted": 15,
+   "caught": 2,
+   "missed": 13,
+   "unconfirmed": 0,
+   "valid_suggested_tests": 13,
+   "seconds": 430.2,
+   "ai_cost_usd": 0.0,
+   "ai_calls": 14,
+   "ai_tokens": 16730,
+   "outcomes": [
+    [
+     "shop/orders.py",
+     40,
+     "inverted-condition",
+     "caught"
+    ],
+    [
+     "shop/orders.py",
+     40,
+     "remove-guard",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     42,
+     "off-by-one",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     42,
+     "remove-guard",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     44,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     44,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     45,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     45,
+     "wrong-return",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     50,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     50,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     51,
+     "off-by-one",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     51,
+     "remove-guard",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     53,
+     "missing-side-effect",
+     "caught"
+    ],
+    [
+     "shop/orders.py",
+     53,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "shop/orders.py",
+     54,
+     "missing-side-effect",
+     "missed"
+    ]
+   ]
+  },
+  {
+   "case": "strong",
+   "description": "Bill splitting with thorough tests. Every behaviour is pinned, so bugdrill should report no gaps.",
+   "mode": "live",
+   "weak_spots": 0,
+   "gaps_flagged": 0,
+   "gaps_proven": 0,
+   "strong_spots": 3,
+   "false_alarms": 0,
+   "unconfirmed_on_strong": 0,
+   "weakening_expected": [],
+   "weakening_found": [],
+   "planted": 12,
+   "caught": 12,
+   "missed": 0,
+   "unconfirmed": 0,
+   "valid_suggested_tests": 0,
+   "seconds": 12.1,
+   "ai_cost_usd": 0.0,
+   "ai_calls": 1,
+   "ai_tokens": 1877,
+   "outcomes": [
+    [
+     "calc/money.py",
+     7,
+     "inverted-condition",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     7,
+     "off-by-one",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     7,
+     "remove-guard",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     7,
+     "wrong-constant",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     9,
+     "wrong-return",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "inverted-condition",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "off-by-one",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "off-by-one",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "wrong-arithmetic",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "wrong-constant",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "wrong-field",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     10,
+     "wrong-return",
+     "caught"
+    ]
+   ]
+  },
+  {
+   "case": "weakened",
+   "description": "Refactor that also loosens one assertion, skips one test and deletes another to get CI green.",
+   "mode": "live",
+   "weak_spots": 2,
+   "gaps_flagged": 2,
+   "gaps_proven": 2,
+   "strong_spots": 0,
+   "false_alarms": 0,
+   "unconfirmed_on_strong": 0,
+   "weakening_expected": [
+    "assertion-removed",
+    "test-deleted",
+    "test-skipped"
+   ],
+   "weakening_found": [
+    "assertion-removed",
+    "test-deleted",
+    "test-skipped"
+   ],
+   "planted": 8,
+   "caught": 1,
+   "missed": 7,
+   "unconfirmed": 0,
+   "valid_suggested_tests": 7,
+   "seconds": 156.2,
+   "ai_cost_usd": 0.0,
+   "ai_calls": 8,
+   "ai_tokens": 4170,
+   "outcomes": [
+    [
+     "inv/stock.py",
+     4,
+     "wrong-constant",
+     "missed"
+    ],
+    [
+     "inv/stock.py",
+     4,
+     "wrong-default",
+     "missed"
+    ],
+    [
+     "inv/stock.py",
+     5,
+     "inverted-condition",
+     "caught"
+    ],
+    [
+     "inv/stock.py",
+     5,
+     "off-by-one",
+     "missed"
+    ],
+    [
+     "inv/stock.py",
+     5,
+     "remove-guard",
+     "missed"
+    ],
+    [
+     "inv/stock.py",
+     7,
+     "missing-side-effect",
+     "missed"
+    ],
+    [
+     "inv/stock.py",
+     7,
+     "wrong-arithmetic",
+     "missed"
+    ],
+    [
+     "inv/stock.py",
+     7,
+     "wrong-field",
+     "missed"
+    ]
+   ]
   }
  ],
- "consistency": {
-  "ratelimit/rules": true,
-  "shop/rules": true,
-  "strong/rules": true,
-  "weakened/rules": true
- }
+ "consistency": {}
 }

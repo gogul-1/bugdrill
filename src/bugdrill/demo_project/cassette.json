@@ -1,56 +1,79 @@
 {
- "074e9303941288ed06bcd66f": {
+ "1110a0dfc358bdd3db4c7eb8": {
   "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, PermissionDenied, User, apply_discount\\n\\n\\ndef test_non_admin_cannot_apply_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    non_admin = User(\\\"bob\\\", is_admin=False)\\n    with pytest.raises(PermissionDenied):\\n        apply_discount(order, non_admin, 10)\\n\"\n}"
+  "kind": "mutants",
+  "model": "gemini-4-hydrogen",
+  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 40,\n      \"end_line\": 42,\n      \"replacement\": \"    if percent <= 0 or percent > MAX_DISCOUNT_PERCENT:\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Non-admin users can now apply discounts because the admin check is missing.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 42,\n      \"end_line\": 42,\n      \"replacement\": \"    if percent <= 0:\\n\",\n      \"pattern\": \"wrong-logic\",\n      \"description\": \"Discounts above the 30% cap are allowed because the upper bound check was dropped.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 44,\n      \"end_line\": 44,\n      \"replacement\": \"    order.discount = round(order_total(order) * percent, 2)\\n\",\n      \"pattern\": \"unit-confusion\",\n      \"description\": \"The discount multiplies by the percentage directly without dividing by 100.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 45,\n      \"end_line\": 45,\n      \"replacement\": \"    return order.discount\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"apply_discount returns the discount amount instead of the discounted order total.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 50,\n      \"end_line\": 50,\n      \"replacement\": \"    paid = order_total(order)\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Refund limit ignores the applied discount, allowing refunds up to the full pre-discount total.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 51,\n      \"end_line\": 51,\n      \"replacement\": \"    if amount > paid:\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Refund check ignores previously refunded amounts, allowing multiple refunds to exceed what was paid.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 53,\n      \"end_line\": 53,\n      \"replacement\": \"    order.refunded = amount\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Refunding overwrites the previously refunded total instead of accumulating it.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 53,\n      \"end_line\": 55,\n      \"replacement\": \"    order.refunded += amount\\n    return order.refunded\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Refunds are no longer recorded in the audit log.\"\n    }\n  ]\n}",
+  "tokens": 2405
  },
- "1d850bcbf91fe591f50eeb49": {
+ "17c72764b83abeb70a581017": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_cannot_exceed_discounted_total():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    apply_discount(order, admin, 20)\\n\\n    with pytest.raises(ValueError):\\n        refund(order, 25.0, FakeAuditLog())\\n\"}"
+  "model": "gemini-4-hydrogen",
+  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, PermissionDenied, User, apply_discount\\n\\n\\ndef test_non_admin_cannot_apply_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    non_admin = User(\\\"bob\\\", is_admin=False)\\n    with pytest.raises(PermissionDenied):\\n        apply_discount(order, non_admin, 10)\\n\"}",
+  "tokens": 1337
+ },
+ "5552137710a91bd2fc25bc76": {
+  "cost_usd": 0.0,
+  "kind": "test",
+  "model": "gemini-4-hydrogen",
+  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_cannot_exceed_remaining_paid_amount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    refund(order, 20.0, audit_log)\\n    with pytest.raises(ValueError):\\n        refund(order, 15.0, audit_log)\\n\"}",
+  "tokens": 1361
  },
  "59e8de62debe781d7dd725be": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"from shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_records_in_audit_log():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    refund(order, 5.0, audit_log)\\n    assert audit_log.entries == [(1, 5.0)]\\n\"}"
+  "text": "{\"code\":\"from shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_records_audit_log_entry():\\n    order = Order(id=42, items=[(\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    refund(order, 5.0, audit_log)\\n    assert audit_log.entries == [(42, 5.0)]\\n\"}",
+  "tokens": 1353
  },
- "6782da96d58a8b12ebd52825": {
+ "603ff50cddf4212cd38143b7": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"import pytest\\nfrom shop.orders import MAX_DISCOUNT_PERCENT, Order, User, apply_discount\\n\\n\\ndef test_apply_discount_rejects_above_cap():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, MAX_DISCOUNT_PERCENT + 1)\\n\\n\\ndef test_apply_discount_allows_at_cap():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    assert apply_discount(order, admin, MAX_DISCOUNT_PERCENT) == 14.0\\n\"}"
+  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_cannot_exceed_discounted_total():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    apply_discount(order, admin, 10)\\n    with pytest.raises(ValueError):\\n        refund(order, 28.0, FakeAuditLog())\\n\"}",
+  "tokens": 1374
+ },
+ "6aaef3ae61cbbc019ad22a5e": {
+  "cost_usd": 0.0,
+  "kind": "test",
+  "model": "gemini-4-hydrogen",
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import MAX_DISCOUNT_PERCENT, Order, User, apply_discount\\n\\n\\ndef test_apply_discount_rejects_percent_above_cap():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, MAX_DISCOUNT_PERCENT + 1)\\n\"\n}",
+  "tokens": 1323
  },
  "7a1a69c79f793562e7484a83": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"import pytest\\nfrom shop.orders import MAX_DISCOUNT_PERCENT, Order, User, apply_discount\\n\\n\\ndef test_apply_discount_rejects_above_max():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, MAX_DISCOUNT_PERCENT + 1)\\n\\n\\ndef test_apply_discount_rejects_non_positive():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, 0)\\n\"}"
+  "text": "{\"code\": \"import pytest\\nfrom shop.orders import MAX_DISCOUNT_PERCENT, Order, User, apply_discount\\n\\n\\ndef test_apply_discount_rejects_above_max():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, MAX_DISCOUNT_PERCENT + 1)\\n\\n\\ndef test_apply_discount_rejects_non_positive():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, 0)\\n\"}",
+  "tokens": 1430
  },
  "7eaa2ab37759f02bcdca4dd9": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_cannot_exceed_paid_amount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    with pytest.raises(ValueError):\\n        refund(order, 35.0, audit_log)\\n    assert order.refunded == 0.0\\n    assert audit_log.entries == []\\n\\n\\ndef test_cumulative_refunds_cannot_exceed_paid_amount():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)], discount=5.0)\\n    audit_log = FakeAuditLog()\\n    assert refund(order, 10.0, audit_log) == 10.0\\n    with pytest.raises(ValueError):\\n        refund(order, 6.0, audit_log)\\n    assert order.refunded == 10.0\\n    assert audit_log.entries == [(1, 10.0)]\\n\"}"
+  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_cannot_exceed_paid_amount():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)], discount=5.0)\\n    log = FakeAuditLog()\\n    with pytest.raises(ValueError):\\n        refund(order, 16.0, log)\\n    assert order.refunded == 0.0\\n    assert log.entries == []\\n\\n\\ndef test_refund_cannot_exceed_remaining_paid_amount():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)], refunded=12.0)\\n    log = FakeAuditLog()\\n    with pytest.raises(ValueError):\\n        refund(order, 9.0, log)\\n    assert order.refunded == 12.0\\n    assert log.entries == []\\n\"}",
+  "tokens": 1469
  },
  "8611e8862893b1ca4d22cc7a": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, PermissionDenied, User, apply_discount\\n\\n\\ndef test_non_admin_cannot_apply_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    non_admin = User(\\\"bob\\\", is_admin=False)\\n    with pytest.raises(PermissionDenied):\\n        apply_discount(order, non_admin, 10)\\n    assert order.discount == 0.0\\n\"\n}"
+  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, PermissionDenied, User, apply_discount\\n\\n\\ndef test_non_admin_cannot_apply_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    regular_user = User(\\\"bob\\\", is_admin=False)\\n    with pytest.raises(PermissionDenied):\\n        apply_discount(order, regular_user, 10)\\n    assert order.discount == 0.0\\n\"}",
+  "tokens": 1317
  },
- "8d80c59a2a973c3323509ad3": {
+ "a4091252d5ea1dfd0b79d705": {
   "cost_usd": 0.0,
-  "kind": "mutants",
+  "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 40,\n      \"end_line\": 40,\n      \"replacement\": \"    if not user:\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Non-admin users can now give discounts.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 42,\n      \"end_line\": 42,\n      \"replacement\": \"    if percent <= 0:\\n\",\n      \"pattern\": \"wrong-logic\",\n      \"description\": \"Discounts above the 30% cap are no longer rejected.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 44,\n      \"end_line\": 44,\n      \"replacement\": \"    order.discount = round(order_total(order) * percent, 2)\\n\",\n      \"pattern\": \"unit-confusion\",\n      \"description\": \"The discount calculation multiplies by percent directly without dividing by 100.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 45,\n      \"end_line\": 45,\n      \"replacement\": \"    return order.discount\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"apply_discount returns the discount amount instead of the discounted total.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 50,\n      \"end_line\": 50,\n      \"replacement\": \"    paid = order_total(order)\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Refund validation ignores the applied discount when computing what was paid.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 51,\n      \"end_line\": 51,\n      \"replacement\": \"    if amount > paid:\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Multiple partial refunds can exceed what was paid because prior refunds are not subtracted.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 53,\n      \"end_line\": 53,\n      \"replacement\": \"    order.refunded = amount\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"order.refunded is overwritten with the latest refund instead of accumulating previous refunds.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 53,\n      \"end_line\": 55,\n      \"replacement\": \"    order.refunded += amount\\n    return order.refunded\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Refunds are no longer recorded in the audit log.\"\n    }\n  ]\n}"
+  "text": "{\"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculates_percentage_of_total():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n\\n    discounted_total = apply_discount(order, admin, 10)\\n\\n    assert order.discount == 3.0\\n    assert discounted_total == 27.0\\n\"}",
+  "tokens": 1353
  },
  "c17702e9a501bbc9869ef2f7": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculates_exact_total():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n\\n    discounted_total = apply_discount(order, admin, 10)\\n\\n    assert order.discount == 3.0\\n    assert discounted_total == 27.0\\n\"}"
+  "text": "{\"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculates_percentage_of_total():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n\\n    discounted_total = apply_discount(order, admin, 10)\\n\\n    assert order.discount == 3.0\\n    assert discounted_total == 27.0\\n\"}",
+  "tokens": 1363
  }
 }
