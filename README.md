@@ -32,6 +32,8 @@ So even when the same model wrote the code and reviewed it, bugdrill's result do
 
 ## Quick start
 
+**Full setup guide, every AI provider, configuration and troubleshooting: [docs/SETUP.md](docs/SETUP.md).**
+
 ### See it work (1 minute, no API key)
 
 ```bash
@@ -59,7 +61,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt   # whatever your tests need
+      - run: pip install -r requirements.txt pytest   # whatever your tests need
       - uses: gogul-1/bugdrill@v0.1.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional

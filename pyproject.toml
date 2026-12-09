@@ -19,12 +19,17 @@ dependencies = [
   "pydantic>=2.6",
   "httpx>=0.27",
   "bugdrill-pytest==0.1.0",
+  # Official SDKs for the two providers with their own APIs. Every other provider goes through
+  # the OpenAI-compatible client, which only needs httpx.
+  "anthropic>=0.70",
+  "google-genai>=1.0",
 ]
 
 [project.optional-dependencies]
-anthropic = ["anthropic>=0.70"]
-gemini = ["google-genai>=1.0"]
-all = ["anthropic>=0.70", "google-genai>=1.0"]
+# Kept so existing `bugdrill[all]` installs keep working; the SDKs are now always installed.
+anthropic = []
+gemini = []
+all = []
 
 [project.scripts]
 bugdrill = "bugdrill.cli:main"
