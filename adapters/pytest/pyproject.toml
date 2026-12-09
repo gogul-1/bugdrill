@@ -6,7 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "gogul-1" }]
-dependencies = []
+# pytest itself: used for the demo and for projects that run tests with this Python.
+dependencies = ["pytest>=7"]
 
 [project.entry-points."bugdrill.adapters"]
 pytest = "bugdrill_pytest"

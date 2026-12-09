@@ -97,6 +97,12 @@ dev = [
 name = "bugdrill-pytest"
 version = "0.1.0"
 source = { editable = "adapters/pytest" }
+dependencies = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pytest", specifier = ">=7" }]
 
 [[package]]
 name = "certifi"
