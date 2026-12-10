@@ -122,6 +122,8 @@ def _footer(r: Report) -> list[str]:
         bits.append("AI: off")
     lines = ["---", f"<sub>bugdrill {r.version} · " + " · ".join(bits)
              + " · compared with `" + r.base + "` · bugs are planted in a throwaway copy, never in your code</sub>"]
+    if r.meta.dashboard_url:
+        lines.append(f"<sub>📊 [Dashboard: all pull requests, weakest tests, proposed fixes]({r.meta.dashboard_url})</sub>")
     if r.unsupported:
         lines.append(f"<sub>Detected without an adapter yet: {', '.join(r.unsupported)}.</sub>")
     for w in r.warnings[:3]:

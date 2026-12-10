@@ -8,6 +8,7 @@ common problems.
 - [1. Try the demo (no setup, no key)](#1-try-the-demo-no-setup-no-key)
 - [2. Run it on your own project](#2-run-it-on-your-own-project)
 - [3. Run it on every pull request (GitHub Actions)](#3-run-it-on-every-pull-request-github-actions)
+- [4. The dashboard](#4-the-dashboard)
 - [Choosing an AI key](#choosing-an-ai-key)
 - [Configuration](#configuration)
 - [Reading the report](#reading-the-report)
@@ -72,7 +73,7 @@ Common options:
 | `--provider groq --model <name>` | Choose the provider and model for this run |
 | `-v` | Show each planted bug as it runs |
 
-To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.1.1`.
+To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.2.0`.
 
 **Install it permanently instead (optional):**
 
@@ -114,7 +115,7 @@ jobs:
       # Install whatever your tests need, exactly as in your normal CI:
       - run: pip install -r requirements.txt pytest
 
-      - uses: gogul-1/bugdrill@v0.1.1
+      - uses: gogul-1/bugdrill@v0.2.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
@@ -131,14 +132,67 @@ Action inputs (all optional):
 | `provider` | `auto` | AI provider; `auto` uses the first key it finds |
 | `model` | provider's default | Model name |
 | `comment` | `true` | Post a PR comment (the job summary always gets the report) |
+| `history` | `false` | Save each report and rebuild the [dashboard](#4-the-dashboard) on the `bugdrill-history` branch |
+| `dashboard-url` | | Link to your dashboard, shown in every PR comment |
 
 Outputs: `caught` and `missed` (numbers), if you want to use them in later steps.
 
-bugdrill **never fails your build** in v0.1. If it can't finish (no key, provider down, limits
+**Running on pushes instead.** If you'd rather run bugdrill when a branch is pushed (for example
+because your CI already runs on `push`), use `on: push` with `branches-ignore: [main]`. bugdrill
+finds the open pull request for the branch, compares with that PR's base, and comments on it.
+Use one trigger or the other, not both, or each push is checked twice.
+
+bugdrill **never fails your build**. If it can't finish (no key, provider down, limits
 hit, tests failing on the base code), the report says "skipped" and your PR carries on.
 
 > **Pull requests from forks:** GitHub doesn't give secrets or comment permission to workflows
 > triggered by forks. bugdrill then runs without AI and writes the report to the job summary only.
+
+## 4. The dashboard
+
+One page for the whole repository: how many pull requests were checked, how many planted bugs the
+tests caught, which tests run the changed code yet let a proven bug through, which files need
+attention, every missed bug with its diff, the verified test bugdrill proposes for it, and every
+weakened test. It's a single HTML file with the data built in: no server, no login, nothing loaded
+from the internet.
+
+**In GitHub Actions.** Give the job write access and turn on history:
+
+```yaml
+permissions:
+  contents: write        # to save reports on the bugdrill-history branch
+  pull-requests: write
+
+# ...
+      - uses: gogul-1/bugdrill@v0.2.0
+        with:
+          history: true
+          dashboard-url: https://YOUR-NAME.github.io/YOUR-REPO/   # optional: linked from every PR comment
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+```
+
+Each run saves its report to `reports/` on a `bugdrill-history` branch in your own repository and
+rebuilds `index.html` there. To view it in the browser, go to **Settings → Pages**, choose **Deploy
+from a branch**, and pick `bugdrill-history` / `(root)`. It's then at
+`https://YOUR-NAME.github.io/YOUR-REPO/`.
+
+> GitHub Pages is free for public repositories. For a private repository on a plan without Pages,
+> build the page on your own machine instead (below). The history branch is as private as the repo.
+
+**On your machine,** from a clone of the repository:
+
+```bash
+bugdrill dashboard --open
+```
+
+This reads the `bugdrill-history` branch and writes `bugdrill-dashboard.html`. To build one from your
+own runs instead, keep each report and point at the folder:
+
+```bash
+bugdrill run --json-output runs/latest.json
+bugdrill dashboard --history reports --add runs/latest.json --open
+```
 
 ## Choosing an AI key
 

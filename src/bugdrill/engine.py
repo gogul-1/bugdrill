@@ -260,6 +260,7 @@ async def _try_mutant(ws: Workspace, c: AdapterClient, framework: str, m: Mutant
             "allow_hosts": cfg.allow_hosts, "fail_fast": True,
         }, timeout=timeout_s + 60)
         res.tests_run = len(tests)
+        res.tests_reached = tests
         res.duration_s = float(run.get("duration_s") or 0)
         if run["status"] == "passed":
             res.outcome = "unconfirmed"

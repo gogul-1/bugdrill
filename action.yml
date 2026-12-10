@@ -21,6 +21,12 @@ inputs:
   comment:
     description: "Post the report as a PR comment (true/false). The job summary always gets it."
     default: "true"
+  history:
+    description: "Save each report to the bugdrill-history branch and rebuild the dashboard there (needs contents: write)."
+    default: "false"
+  dashboard-url:
+    description: "Link to your dashboard (for example your GitHub Pages URL), shown in the PR comment."
+    default: ""
   version:
     description: "bugdrill git ref to install (defaults to the action's own ref)."
     default: ""
@@ -49,12 +55,24 @@ runs:
           "bugdrill-pytest @ ${SRC}#subdirectory=adapters/pytest" \
           "bugdrill[all] @ ${SRC}"
 
-    - name: Make sure the PR base is available
+    - name: Find the base to compare with
+      id: base
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
-        if [ -n "${GITHUB_BASE_REF:-}" ]; then
-          git fetch --no-tags --quiet origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" || true
+        BASE="${GITHUB_BASE_REF:-}"
+        if [ -z "$BASE" ] && [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+          # A push: compare with the base of the open pull request for this branch, if there is one.
+          BASE=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open \
+                 --json baseRefName -q '.[0].baseRefName' 2>/dev/null || true)
+        fi
+        BASE="${BASE:-$DEFAULT_BRANCH}"
+        if [ -n "$BASE" ]; then
+          git fetch --no-tags --quiet origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}" || true
           if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then git fetch --quiet --unshallow || true; fi
+          echo "ref=origin/${BASE}" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Run bugdrill
@@ -62,6 +80,9 @@ runs:
       shell: bash
       env:
         BUGDRILL_PR_INTENT: "${{ github.event.pull_request.title }}\n\n${{ github.event.pull_request.body }}"
+        BUGDRILL_DASHBOARD_URL: ${{ inputs.dashboard-url }}
+        GITHUB_TOKEN: ${{ github.token }}
+        BASE: ${{ steps.base.outputs.ref }}
         PROVIDER: ${{ inputs.provider }}
         MODEL: ${{ inputs.model }}
         BUDGET: ${{ inputs.budget }}
@@ -72,6 +93,7 @@ runs:
               --budget "$BUDGET" --workers "$WORKERS")
         if [ -n "$PROVIDER" ] && [ "$PROVIDER" != "auto" ]; then ARGS+=(--provider "$PROVIDER"); fi
         if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+        if [ -n "$BASE" ]; then ARGS+=(--base "$BASE"); fi
         if ! "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" "${ARGS[@]}"; then
           echo "::warning::bugdrill could not complete. This never blocks your PR."
           printf '<!-- bugdrill-report -->\n## 🧪 bugdrill\nSkipped: bugdrill hit an internal error. See the job log.\n' > "$RUNNER_TEMP/bugdrill.md"
@@ -89,4 +111,49 @@ runs:
           "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" comment --file "$RUNNER_TEMP/bugdrill.md"
         else
           cat "$RUNNER_TEMP/bugdrill.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Save to history and rebuild the dashboard
+      if: ${{ inputs.history == 'true' }}
+      shell: bash
+      env:
+        BRANCH: bugdrill-history
+      run: |
+        set -uo pipefail
+        BIN="$RUNNER_TEMP/bugdrill-venv/bin/bugdrill"
+        H="$RUNNER_TEMP/bugdrill-history"
+        saved=""
+        for attempt in 1 2 3; do
+          rm -rf "$H"; git worktree prune
+          if git fetch --quiet --depth=1 origin "$BRANCH" 2>/dev/null; then
+            git worktree add --quiet --detach "$H" FETCH_HEAD
+          else
+            git worktree add --quiet --detach "$H"
+            (cd "$H" && git checkout --quiet --orphan "$BRANCH" && git rm -rfq . >/dev/null 2>&1; true)
+          fi
+          "$BIN" dashboard --history "$H/reports" --add "$RUNNER_TEMP/bugdrill.json" --output "$H/index.html"
+          rc=$?
+          if [ "$rc" = 3 ]; then saved=unchanged; break; elif [ "$rc" != 0 ]; then break; fi
+          touch "$H/.nojekyll"
+          (cd "$H" && git add -A)
+          if git -C "$H" diff --cached --quiet; then saved=unchanged; break; fi
+          if (cd "$H" && \
+              git -c user.name="github-actions[bot]" -c user.email="41898099+github-actions[bot]@users.noreply.github.com" \
+                commit --quiet -m "bugdrill report for ${GITHUB_REF_NAME} (${GITHUB_SHA::7})" && \
+              git push --quiet origin "HEAD:refs/heads/$BRANCH"); then
+            saved=yes; break
+          fi
+          sleep $((attempt * 3))
+        done
+        git worktree remove --force "$H" 2>/dev/null || true
+        if [ "$saved" = "unchanged" ]; then
+          echo "Nothing new for the dashboard (no changes to check)."
+        elif [ -n "$saved" ]; then
+          OWNER="${GITHUB_REPOSITORY%%/*}"; NAME="${GITHUB_REPOSITORY#*/}"
+          {
+            echo ""
+            echo "📊 Dashboard updated on the \`$BRANCH\` branch. With GitHub Pages serving that branch, it's at https://${OWNER}.github.io/${NAME}/"
+          } >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::warning::bugdrill couldn't save its report to the $BRANCH branch. Give the job 'contents: write' permission. This never blocks your PR."
         fi

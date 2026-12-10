@@ -1,23 +1,107 @@
-"""Post or update the bugdrill comment on a pull request. Never fails the build."""
+"""GitHub Actions glue: find the pull request a run belongs to, and post or update the bugdrill
+comment on it. Nothing here ever fails the build."""
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import httpx
 
+from .models import RunMeta
 from .report import MARKER
 
 
-def _pr_number() -> int | None:
-    event_path = os.environ.get("GITHUB_EVENT_PATH")
-    if not event_path or not Path(event_path).exists():
+def _event() -> dict:
+    path = os.environ.get("GITHUB_EVENT_PATH")
+    if not path or not Path(path).exists():
+        return {}
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _open_pr_for_branch(repo: str, branch: str) -> dict | None:
+    """For runs started by a push: the open pull request whose head is this branch, if any."""
+    token = os.environ.get("GITHUB_TOKEN")
+    if not (token and repo and branch):
         return None
-    event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-    pr = event.get("pull_request") or {}
-    return pr.get("number") or event.get("number")
+    owner = repo.split("/", 1)[0]
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    try:
+        resp = httpx.get(f"{api}/repos/{repo}/pulls", headers=_headers(token), timeout=20,
+                         params={"head": f"{owner}:{branch}", "state": "open", "per_page": 1})
+        resp.raise_for_status()
+        items = resp.json()
+        return items[0] if items else None
+    except (httpx.HTTPError, ValueError, IndexError):
+        return None
+
+
+def _pr() -> dict:
+    """The pull request this run is about: from a pull_request event, or looked up for a push."""
+    event = _event()
+    if event.get("pull_request"):
+        return event["pull_request"]
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        branch = os.environ.get("GITHUB_REF_NAME", "")
+        return _open_pr_for_branch(os.environ.get("GITHUB_REPOSITORY", ""), branch) or {}
+    return {}
+
+
+def _pr_number() -> int | None:
+    pr = _pr()
+    return pr.get("number") or _event().get("number")
+
+
+def _git(repo: Path, *args: str) -> str:
+    try:
+        return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def run_meta(repo: Path) -> tuple[RunMeta, str]:
+    """Run metadata for the report, plus the PR's title and body as intent (empty if none)."""
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    meta = RunMeta(created_at=now, dashboard_url=os.environ.get("BUGDRILL_DASHBOARD_URL", "").strip())
+    intent = ""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+        meta.repo = os.environ.get("GITHUB_REPOSITORY", "")
+        meta.sha = os.environ.get("GITHUB_SHA", "")
+        meta.branch = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME", "")
+        if os.environ.get("GITHUB_RUN_ID"):
+            meta.run_url = f"{server}/{meta.repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+        pr = _pr()
+        if pr:
+            meta.pr_number = pr.get("number")
+            meta.pr_title = pr.get("title") or ""
+            meta.pr_url = pr.get("html_url") or ""
+            meta.author = (pr.get("user") or {}).get("login", "")
+            meta.sha = (pr.get("head") or {}).get("sha") or meta.sha
+            intent = f"{meta.pr_title}\n\n{pr.get('body') or ''}".strip()
+        meta.author = meta.author or os.environ.get("GITHUB_ACTOR", "")
+    else:
+        meta.branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+        meta.sha = _git(repo, "rev-parse", "HEAD")
+        meta.author = _git(repo, "log", "-1", "--format=%an")
+        url = _git(repo, "remote", "get-url", "origin")
+        if "github.com" in url:
+            meta.repo = url.split("github.com", 1)[1].lstrip(":/").removesuffix(".git")
+    return meta, intent
 
 
 def write_step_summary(markdown: str) -> None:
@@ -35,13 +119,9 @@ def post_comment(markdown: str, log=print) -> bool:
     number = _pr_number()
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
     if not (token and repo and number):
-        log("Not a pull request run (or no GITHUB_TOKEN): report written to the job summary only.")
+        log("No pull request for this run (or no GITHUB_TOKEN): report written to the job summary only.")
         return False
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
+    headers = _headers(token)
     body = markdown if len(markdown) < 65000 else markdown[:64000] + "\n\n…(truncated)"
     try:
         with httpx.Client(base_url=api, headers=headers, timeout=30) as client:

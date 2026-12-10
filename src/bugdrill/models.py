@@ -35,6 +35,7 @@ class MutantResult(BaseModel):
     framework: str
     outcome: Outcome
     tests_run: int = 0
+    tests_reached: list[str] = Field(default_factory=list)  # tests that execute the planted lines
     caught_by: list[str] = Field(default_factory=list)
     duration_s: float = 0.0
     note: str = ""
@@ -70,8 +71,24 @@ class Stats(BaseModel):
     ai_tokens: int = 0
 
 
+class RunMeta(BaseModel):
+    """Where and when a run happened. Filled from GitHub Actions or local git; used by the dashboard."""
+
+    repo: str = ""
+    pr_number: int | None = None
+    pr_title: str = ""
+    pr_url: str = ""
+    author: str = ""
+    branch: str = ""
+    sha: str = ""
+    run_url: str = ""
+    dashboard_url: str = ""
+    created_at: str = ""  # ISO 8601, UTC
+
+
 class Report(BaseModel):
     version: str
+    meta: RunMeta = Field(default_factory=RunMeta)
     status: Literal["ok", "skipped", "no-changes"] = "ok"
     reason: str = ""
     base: str = ""

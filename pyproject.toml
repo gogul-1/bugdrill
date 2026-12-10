@@ -1,6 +1,6 @@
 [project]
 name = "bugdrill"
-version = "0.1.1"
+version = "0.2.0"
 description = "Plant realistic bugs in the code a PR changed and prove whether your tests notice. AI suggests, test runs decide."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,7 @@ classifiers = [
 dependencies = [
   "pydantic>=2.6",
   "httpx>=0.27",
-  "bugdrill-pytest==0.1.1",
+  "bugdrill-pytest==0.2.0",
   # Official SDKs for the two providers with their own APIs. Every other provider goes through
   # the OpenAI-compatible client, which only needs httpx.
   "anthropic>=0.70",

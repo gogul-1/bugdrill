@@ -10,7 +10,7 @@ bugdrill runs on a pull request. It plants small, realistic bugs into the lines 
    Suggested test (verified: fails on the bug, passes on your code) ▸
 ```
 
-> Status: **v0.1 preview.** pytest is supported today; Vitest and Playwright adapters are next on the [roadmap](#roadmap). On seeded projects with known weak spots, it flagged **12/12**, proved **11/12** with a verified test, and raised **0 false alarms** on well-tested code ([evals](docs/EVALS.md), reproducible with no key).
+> Status: **v0.2 preview.** pytest is supported today; Vitest and Playwright adapters are next on the [roadmap](#roadmap). On seeded projects with known weak spots, it flagged **12/12**, proved **11/12** with a verified test, and raised **0 false alarms** on well-tested code ([evals](docs/EVALS.md), reproducible with no key).
 
 ## Why
 
@@ -62,12 +62,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest   # whatever your tests need
-      - uses: gogul-1/bugdrill@v0.1.1
+      - uses: gogul-1/bugdrill@v0.2.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional
 ```
 
-bugdrill runs **in your CI, on your runners, with your API key**. Nothing is sent to us. It posts one comment per PR and updates it on every push. It **never blocks a merge** in v0.1, and if bugdrill itself fails (provider down, time budget hit), the check says "skipped" and your PR carries on.
+bugdrill runs **in your CI, on your runners, with your API key**. Nothing is sent to us. It posts one comment per PR and updates it on every push. It **never blocks a merge**, and if bugdrill itself fails (provider down, time budget hit), the check says "skipped" and your PR carries on.
 
 ### Locally
 
@@ -85,6 +85,15 @@ Run it from your project's environment, so the adapter can use your project's Py
 - **🕳️ Changed code that no test runs:** detected directly from per-test line tracing. No bug needs planting to show that.
 - **⚠️ Test changes in this PR:** deleted tests, removed or loosened assertions (`== 42` → truthy), skips without a linked issue, added retries. A skip that links an issue (`reason="#123"`) is listed as info, not flagged.
 - **✅ Bugs your tests caught** and **❔ unconfirmed** ones (collapsed): survivors bugdrill could not prove matter. They are never counted as misses.
+
+## Dashboard
+
+Turn on `history: true` in the action and bugdrill keeps every report on a `bugdrill-history` branch of
+your repository, with a dashboard beside them: pull requests checked, how many planted bugs the tests
+caught, the **weakest tests** (they run the changed code yet let a proven bug through), files to look
+at, every missed bug with its **verified proposed test**, and every weakened test. It's one static
+HTML file: serve it with GitHub Pages, or run `bugdrill dashboard --open` on your machine. No server, and
+nothing leaves your repository. Setup: [docs/SETUP.md](docs/SETUP.md#4-the-dashboard).
 
 ## How it works
 
@@ -170,7 +179,7 @@ Details and current limits: [SECURITY.md](SECURITY.md).
 
 - **v0.2:** Vitest adapter (TypeScript); before/after proof for weakened tests (old tests caught 8/10, new tests 5/10); opt-in merge blocking; container isolation; real-bug benchmark (BugsInPy) and comparisons with mutmut, a top model in a simple tool loop, and an AI reviewer's opinion.
 - **v0.3:** Playwright adapter, which runs only the browser tests that reach a changed line; Jest; a fallback that runs any test command.
-- **Later:** JUnit and Go adapters, and a hosted GitHub App with trend dashboards.
+- **Later:** JUnit and Go adapters, and a hosted GitHub App with dashboards across many repositories.
 
 ## License
 

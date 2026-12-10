@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -62,8 +63,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     brain = _make_brain(cfg, args.no_ai)
     if brain is None and not args.no_ai and cfg.ai.provider != "none":
         _log("AI is off (no API key found). Running with rule-based bugs only; survivors stay unconfirmed.")
-    intent = args.intent or os.environ.get("BUGDRILL_PR_INTENT", "")
+    from .github import run_meta
+
+    meta, pr_intent = run_meta(repo)
+    intent = args.intent or os.environ.get("BUGDRILL_PR_INTENT", "").strip() or pr_intent
     result = asyncio.run(engine.run(repo, cfg, brain=brain, intent=intent, log=_log, verbose=args.verbose))
+    result.meta = meta
     rendered = {
         "text": report.to_text,
         "markdown": report.to_markdown,
@@ -85,6 +90,36 @@ def cmd_comment(args: argparse.Namespace) -> int:
 
     post_comment(Path(args.file).read_text(encoding="utf-8"), log=_log)
     return 0  # never fail the build because of our own reporting
+
+
+def cmd_dashboard(args: argparse.Namespace) -> int:
+    from . import dashboard
+
+    repo = Path(args.repo).resolve()
+    if args.add:
+        if not args.history:
+            _log("--add needs --history: the folder that keeps the reports.")
+            return 2
+        saved = dashboard.add_to_history(Path(args.add), Path(args.history))
+        if not saved:
+            _log(f"Not saved: {args.add} has no changes to report, or isn't a bugdrill report.")
+            return 3  # nothing new: callers can skip rebuilding and committing
+        _log(f"Saved {saved}")
+    if args.history:
+        reports = dashboard.load_dir(Path(args.history))
+        source = args.history
+    else:
+        subprocess.run(["git", "fetch", "--quiet", "origin", dashboard.HISTORY_BRANCH], cwd=repo,
+                       capture_output=True)
+        reports = dashboard.load_branch(repo, args.branch)
+        source = f"the {args.branch} branch"
+    out = dashboard.build(reports, Path(args.output))
+    _log(f"Dashboard with {len(reports)} report(s) from {source}: {out}")
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(out.resolve().as_uri())
+    return 0
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
@@ -130,6 +165,16 @@ def main(argv: list[str] | None = None) -> int:
     com = sub.add_parser("comment", help="post or update the report as a PR comment (GitHub Actions)")
     com.add_argument("--file", required=True, help="markdown report to post")
     com.set_defaults(func=cmd_comment)
+
+    dash = sub.add_parser("dashboard", help="build an HTML dashboard from saved reports")
+    dash.add_argument("--repo", default=".", help="repository path (default: current folder)")
+    dash.add_argument("--branch", default="bugdrill-history",
+                      help="read reports from this branch (default: bugdrill-history, as the GitHub Action saves them)")
+    dash.add_argument("--history", help="read reports from this folder instead of a branch")
+    dash.add_argument("--add", help="first copy this report JSON into --history")
+    dash.add_argument("--output", default="bugdrill-dashboard.html", help="where to write the page")
+    dash.add_argument("--open", action="store_true", help="open it in your browser")
+    dash.set_defaults(func=cmd_dashboard)
 
     ver = sub.add_parser("version", help="print the version")
     ver.set_defaults(func=lambda _a: print(__version__) or 0)
