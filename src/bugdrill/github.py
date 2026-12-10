@@ -51,11 +51,13 @@ def _open_pr_for_branch(repo: str, branch: str) -> dict | None:
 
 
 def _pr() -> dict:
-    """The pull request this run is about: from a pull_request event, or looked up for a push."""
+    """The pull request this run is about: from a pull_request event, or, for a run on a branch
+    (a push, or a manual "Run workflow"), the open pull request for that branch."""
     event = _event()
     if event.get("pull_request"):
         return event["pull_request"]
-    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+    if os.environ.get("GITHUB_REF_TYPE", "branch") == "branch" and os.environ.get("GITHUB_EVENT_NAME") in (
+            "push", "workflow_dispatch"):
         branch = os.environ.get("GITHUB_REF_NAME", "")
         return _open_pr_for_branch(os.environ.get("GITHUB_REPOSITORY", ""), branch) or {}
     return {}

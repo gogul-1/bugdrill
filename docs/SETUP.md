@@ -73,7 +73,7 @@ Common options:
 | `--provider groq --model <name>` | Choose the provider and model for this run |
 | `-v` | Show each planted bug as it runs |
 
-To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.2.0`.
+To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.2.1`.
 
 **Install it permanently instead (optional):**
 
@@ -115,7 +115,7 @@ jobs:
       # Install whatever your tests need, exactly as in your normal CI:
       - run: pip install -r requirements.txt pytest
 
-      - uses: gogul-1/bugdrill@v0.2.0
+      - uses: gogul-1/bugdrill@v0.2.1
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
@@ -140,7 +140,8 @@ Outputs: `caught` and `missed` (numbers), if you want to use them in later steps
 **Running on pushes instead.** If you'd rather run bugdrill when a branch is pushed (for example
 because your CI already runs on `push`), use `on: push` with `branches-ignore: [main]`. bugdrill
 finds the open pull request for the branch, compares with that PR's base, and comments on it.
-Use one trigger or the other, not both, or each push is checked twice.
+Use one trigger or the other, not both, or each push is checked twice. Adding `workflow_dispatch:`
+also lets you run it by hand from the **Actions** tab on any branch with an open pull request.
 
 bugdrill **never fails your build**. If it can't finish (no key, provider down, limits
 hit, tests failing on the base code), the report says "skipped" and your PR carries on.
@@ -164,7 +165,7 @@ permissions:
   pull-requests: write
 
 # ...
-      - uses: gogul-1/bugdrill@v0.2.0
+      - uses: gogul-1/bugdrill@v0.2.1
         with:
           history: true
           dashboard-url: https://YOUR-NAME.github.io/YOUR-REPO/   # optional: linked from every PR comment

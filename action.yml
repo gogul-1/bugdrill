@@ -63,8 +63,8 @@ runs:
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         BASE="${GITHUB_BASE_REF:-}"
-        if [ -z "$BASE" ] && [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-          # A push: compare with the base of the open pull request for this branch, if there is one.
+        if [ -z "$BASE" ] && [ "${GITHUB_REF_TYPE:-branch}" = "branch" ]; then
+          # A push or a manual run on a branch: compare with the base of its open pull request, if any.
           BASE=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open \
                  --json baseRefName -q '.[0].baseRefName' 2>/dev/null || true)
         fi

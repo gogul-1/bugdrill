@@ -3,6 +3,8 @@
 import json
 import re
 
+import pytest
+
 from bugdrill import dashboard, github, report
 from bugdrill.models import Finding, Mutant, MutantResult, Report, RunMeta, Stats, SuggestedTest, Uncovered
 
@@ -87,8 +89,9 @@ def test_run_meta_from_a_pull_request_event(tmp_path, monkeypatch):
     assert "https://o.github.io/r/" in report.to_markdown(r) or r.status == "ok"
 
 
-def test_push_event_finds_the_open_pr(monkeypatch):
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_branch_runs_find_the_open_pr(monkeypatch, event):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
     monkeypatch.setenv("GITHUB_REF_NAME", "feature/t")
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)

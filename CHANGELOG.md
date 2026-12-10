@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1 (2026-12-10)
+
+- A manual run ("Run workflow" on a branch, `workflow_dispatch`) finds the branch's open pull request,
+  compares with its base and comments on it, the same as a push.
+
 ## v0.2.0 (2026-12-10)
 
 - **Dashboard.** `bugdrill dashboard` builds one self-contained HTML page from saved reports: pull
