@@ -61,7 +61,7 @@ wheels = [
 
 [[package]]
 name = "bugdrill"
-version = "0.2.1"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
@@ -95,7 +95,7 @@ dev = [
 
 [[package]]
 name = "bugdrill-pytest"
-version = "0.2.1"
+version = "0.3.0"
 source = { editable = "adapters/pytest" }
 dependencies = [
     { name = "pytest" },

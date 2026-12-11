@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.0 (2026-12-11)
+
+Fewer false alarms:
+
+- **Realistic proofs only.** A proof test that relies on infinity, NaN or overflow-sized numbers
+  no longer counts, unless the code handles such values itself. The AI is told to use inputs a real
+  caller would pass, and to say so when a planted change makes no difference.
+- **Stable proofs.** A proof must pass on the real code twice, not once.
+- **Flaky tests are left out.** The tests that reach the change run a second time on the unchanged
+  code; any that fail are named in the report and ignored.
+- **Silence a finding** with a `bugdrill: ignore` comment on the line (or alone on the line above),
+  or by adding the code shown under the finding to `ignore` in `.bugdrill.toml`. The footer counts
+  silenced findings.
+- Demo and benchmark AI answers re-recorded with the new instructions.
+
 ## v0.2.1 (2026-12-10)
 
 - A manual run ("Run workflow" on a branch, `workflow_dispatch`) finds the branch's open pull request,

@@ -1,5 +1,5 @@
 {
- "version": "0.1.0",
+ "version": "0.3.0",
  "rows": [
   {
    "case": "ratelimit",
@@ -18,7 +18,7 @@
    "missed": 0,
    "unconfirmed": 3,
    "valid_suggested_tests": 0,
-   "seconds": 2.4,
+   "seconds": 3.2,
    "ai_cost_usd": 0.0,
    "ai_calls": 0,
    "ai_tokens": 0,
@@ -124,7 +124,7 @@
    "missed": 0,
    "unconfirmed": 11,
    "valid_suggested_tests": 0,
-   "seconds": 2.5,
+   "seconds": 3.0,
    "ai_cost_usd": 0.0,
    "ai_calls": 0,
    "ai_tokens": 0,
@@ -238,7 +238,7 @@
    "missed": 0,
    "unconfirmed": 0,
    "valid_suggested_tests": 0,
-   "seconds": 1.8,
+   "seconds": 2.3,
    "ai_cost_usd": 0.0,
    "ai_calls": 0,
    "ai_tokens": 0,
@@ -318,7 +318,7 @@
    "missed": 0,
    "unconfirmed": 4,
    "valid_suggested_tests": 0,
-   "seconds": 1.5,
+   "seconds": 2.3,
    "ai_cost_usd": 0.0,
    "ai_calls": 0,
    "ai_tokens": 0,
@@ -358,7 +358,7 @@
   {
    "case": "ratelimit",
    "description": "Sliding-window rate limiter. Tests never check the exact limit, window expiry, case-insensitive keys or the abuse log.",
-   "mode": "live",
+   "mode": "replay",
    "weak_spots": 5,
    "gaps_flagged": 5,
    "gaps_proven": 4,
@@ -368,14 +368,14 @@
    "weakening_expected": [],
    "weakening_found": [],
    "planted": 15,
-   "caught": 9,
-   "missed": 6,
+   "caught": 8,
+   "missed": 7,
    "unconfirmed": 0,
-   "valid_suggested_tests": 6,
-   "seconds": 78.5,
+   "valid_suggested_tests": 7,
+   "seconds": 5.4,
    "ai_cost_usd": 0.0,
-   "ai_calls": 7,
-   "ai_tokens": 6680,
+   "ai_calls": 8,
+   "ai_tokens": 6734,
    "outcomes": [
     [
      "app/limits.py",
@@ -433,9 +433,9 @@
     ],
     [
      "app/limits.py",
-     26,
-     "wrong-return",
-     "caught"
+     25,
+     "wrong-field",
+     "missed"
     ],
     [
      "app/limits.py",
@@ -445,8 +445,8 @@
     ],
     [
      "app/limits.py",
-     27,
-     "missing-side-effect",
+     26,
+     "wrong-return",
      "caught"
     ],
     [
@@ -472,7 +472,7 @@
   {
    "case": "shop",
    "description": "Discounts and refunds written by an AI agent together with its own tests (the demo).",
-   "mode": "live",
+   "mode": "replay",
    "weak_spots": 5,
    "gaps_flagged": 5,
    "gaps_proven": 5,
@@ -487,13 +487,13 @@
    ],
    "planted": 15,
    "caught": 2,
-   "missed": 13,
-   "unconfirmed": 0,
-   "valid_suggested_tests": 13,
-   "seconds": 430.2,
+   "missed": 8,
+   "unconfirmed": 5,
+   "valid_suggested_tests": 8,
+   "seconds": 6.1,
    "ai_cost_usd": 0.0,
-   "ai_calls": 14,
-   "ai_tokens": 16730,
+   "ai_calls": 9,
+   "ai_tokens": 11553,
    "outcomes": [
     [
      "shop/orders.py",
@@ -535,13 +535,7 @@
      "shop/orders.py",
      45,
      "wrong-arithmetic",
-     "missed"
-    ],
-    [
-     "shop/orders.py",
-     45,
-     "wrong-return",
-     "missed"
+     "unconfirmed"
     ],
     [
      "shop/orders.py",
@@ -553,13 +547,13 @@
      "shop/orders.py",
      50,
      "wrong-arithmetic",
-     "missed"
+     "unconfirmed"
     ],
     [
      "shop/orders.py",
      51,
      "off-by-one",
-     "missed"
+     "unconfirmed"
     ],
     [
      "shop/orders.py",
@@ -577,20 +571,26 @@
      "shop/orders.py",
      53,
      "wrong-arithmetic",
-     "missed"
+     "unconfirmed"
     ],
     [
      "shop/orders.py",
      54,
      "missing-side-effect",
      "missed"
+    ],
+    [
+     "shop/orders.py",
+     55,
+     "wrong-return",
+     "unconfirmed"
     ]
    ]
   },
   {
    "case": "strong",
    "description": "Bill splitting with thorough tests. Every behaviour is pinned, so bugdrill should report no gaps.",
-   "mode": "live",
+   "mode": "replay",
    "weak_spots": 0,
    "gaps_flagged": 0,
    "gaps_proven": 0,
@@ -604,10 +604,10 @@
    "missed": 0,
    "unconfirmed": 0,
    "valid_suggested_tests": 0,
-   "seconds": 12.1,
+   "seconds": 2.5,
    "ai_cost_usd": 0.0,
    "ai_calls": 1,
-   "ai_tokens": 1877,
+   "ai_tokens": 1250,
    "outcomes": [
     [
      "calc/money.py",
@@ -618,7 +618,19 @@
     [
      "calc/money.py",
      7,
+     "inverted-condition",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     7,
      "off-by-one",
+     "caught"
+    ],
+    [
+     "calc/money.py",
+     7,
+     "remove-guard",
      "caught"
     ],
     [
@@ -636,19 +648,7 @@
     [
      "calc/money.py",
      9,
-     "wrong-return",
-     "caught"
-    ],
-    [
-     "calc/money.py",
-     10,
-     "inverted-condition",
-     "caught"
-    ],
-    [
-     "calc/money.py",
-     10,
-     "off-by-one",
+     "wrong-field",
      "caught"
     ],
     [
@@ -672,7 +672,7 @@
     [
      "calc/money.py",
      10,
-     "wrong-field",
+     "wrong-logic",
      "caught"
     ],
     [
@@ -686,10 +686,10 @@
   {
    "case": "weakened",
    "description": "Refactor that also loosens one assertion, skips one test and deletes another to get CI green.",
-   "mode": "live",
+   "mode": "replay",
    "weak_spots": 2,
    "gaps_flagged": 2,
-   "gaps_proven": 2,
+   "gaps_proven": 1,
    "strong_spots": 0,
    "false_alarms": 0,
    "unconfirmed_on_strong": 0,
@@ -705,25 +705,25 @@
    ],
    "planted": 8,
    "caught": 1,
-   "missed": 7,
-   "unconfirmed": 0,
-   "valid_suggested_tests": 7,
-   "seconds": 156.2,
+   "missed": 1,
+   "unconfirmed": 6,
+   "valid_suggested_tests": 1,
+   "seconds": 2.8,
    "ai_cost_usd": 0.0,
-   "ai_calls": 8,
-   "ai_tokens": 4170,
+   "ai_calls": 2,
+   "ai_tokens": 1584,
    "outcomes": [
     [
      "inv/stock.py",
      4,
      "wrong-constant",
-     "missed"
+     "unconfirmed"
     ],
     [
      "inv/stock.py",
      4,
      "wrong-default",
-     "missed"
+     "unconfirmed"
     ],
     [
      "inv/stock.py",
@@ -741,25 +741,25 @@
      "inv/stock.py",
      5,
      "remove-guard",
-     "missed"
+     "unconfirmed"
     ],
     [
      "inv/stock.py",
      7,
      "missing-side-effect",
-     "missed"
+     "unconfirmed"
     ],
     [
      "inv/stock.py",
      7,
      "wrong-arithmetic",
-     "missed"
+     "unconfirmed"
     ],
     [
      "inv/stock.py",
      7,
      "wrong-field",
-     "missed"
+     "unconfirmed"
     ]
    ]
   }

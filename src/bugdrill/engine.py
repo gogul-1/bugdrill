@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import fnmatch
 import hashlib
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -47,6 +48,7 @@ class Group:
     spec: AdapterSpec
     sources: dict[str, list[int]] = field(default_factory=dict)
     tests: list[str] = field(default_factory=list)
+    silenced: dict[str, set[int]] = field(default_factory=dict)  # lines marked `bugdrill: ignore`
 
 
 async def run(repo: Path, cfg: Config, brain: Brain | None = None, intent: str = "",
@@ -112,7 +114,11 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
             if (await client.request("is_test_file", {"path": path}))["is_test"]:
                 group.tests.append(path)
             elif not any(fnmatch.fnmatch(path, pat) for pat in cfg.exclude):
-                group.sources[path] = sorted(set(lines))
+                text = (repo / path).read_text(encoding="utf-8").splitlines()
+                keep = sorted(l for l in set(lines) if not _marked_ignore(text, l))
+                group.silenced[path] = {l for l in range(1, len(text) + 1) if _marked_ignore(text, l)}
+                if keep:
+                    group.sources[path] = keep
         deleted_tests = [
             p for p in changes.deleted_files
             if owns(spec, client.patterns, p) and (await client.request("is_test_file", {"path": p}))["is_test"]
@@ -130,7 +136,12 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
                 for p in group.tests + deleted_tests
             ]
             found = await client.request("weakening", {"files": files})
-            report.findings.extend(Finding(**f) for f in found["findings"])
+            new_text = {f["path"]: (f["new"] or "").splitlines() for f in files}
+            for f in found["findings"]:
+                if _marked_ignore(new_text.get(f["path"], []), int(f["line"])):
+                    report.stats.ignored += 1
+                else:
+                    report.findings.append(Finding(**f))
 
         if not group.sources:
             return
@@ -164,6 +175,17 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
         reached: dict[str, dict[int, list[str]]] = {
             f: {int(line): ids for line, ids in per.items()} for f, per in cov["lines"].items()
         }
+        if cfg.flaky_check:
+            flaky = await _flaky_tests(client, reached, cfg, baseline_s)
+            if flaky:
+                report.stats.flaky_tests.extend(flaky)
+                report.warnings.append(
+                    f"[{spec.name}] Left out {len(flaky)} flaky test(s) that failed on a second run of your "
+                    f"unchanged code: {', '.join(f'`{t}`' for t in flaky[:5])}"
+                    + (" …" if len(flaky) > 5 else "") + ". Their results can't be trusted either way.")
+                drop = set(flaky)
+                reached = {f: {l: [t for t in ids if t not in drop] for l, ids in per.items()}
+                           for f, per in reached.items()}
         total_exec = sum(len(v) for v in reached.values())
         if total_exec and not any(ids for per in reached.values() for ids in per.values()) and cov.get("tests_run", 0):
             report.warnings.append(
@@ -195,7 +217,14 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
             original = "".join(main_ws.read(m.file).splitlines(keepends=True)[m.start_line - 1 : m.end_line])
             m.risk = risk.score(m, original)
             m.id = hashlib.sha1(f"{m.file}:{m.start_line}:{m.end_line}:{m.replacement}".encode()).hexdigest()[:8]
+            m.fingerprint = fingerprint(m.file, original, m.replacement)
         candidates = _dedupe(candidates)
+        candidates = [m for m in candidates
+                      if not group.silenced.get(m.file, set()) & set(range(m.start_line, m.end_line + 1))]
+        if cfg.ignore:
+            silenced = {f.strip().lower() for f in cfg.ignore}
+            report.stats.ignored += sum(m.fingerprint in silenced for m in candidates)
+            candidates = [m for m in candidates if m.fingerprint not in silenced]
         chosen = risk.select(candidates, cfg.budget)
         log(f"[{spec.name}] planting {len(chosen)} of {len(candidates)} candidate bugs "
             f"({sum(m.source == 'ai' for m in chosen)} from AI) across {cfg.workers} worker(s)…")
@@ -291,7 +320,15 @@ async def _prove(repo: Path, free: asyncio.Queue, framework: str, m: Mutant, res
     except Exception as exc:  # noqa: BLE001
         res.note = f"could not ask the AI for a proof test: {exc}"
         return
-    if not code:
+    if code is None:  # AI off, over budget or no answer: stays unconfirmed
+        return
+    if not code.strip():
+        res.note = ("no realistic input tells the real code from the bugged one, "
+                    "so the change may not alter behaviour")
+        return
+    unrealistic = unrealistic_proof(code, original_text)
+    if unrealistic:
+        res.note = f"not proven: the AI's test relied on {unrealistic}, which your code doesn't handle on purpose"
         return
     ws, c = await free.get()
     try:
@@ -320,6 +357,11 @@ async def _verify(ws: Workspace, c: AdapterClient, m: Mutant, res: MutantResult,
         passes_real = on_real["status"] == "passed"
         fails_bug = on_bug["status"] == "failed"
         if passes_real and fails_bug:
+            # A proof must be stable: run it on the real code once more.
+            again = await c.request("run_tests", run_args, timeout=timeout_s + 60)
+            if again["status"] != "passed":
+                res.note = "not proven: the AI's test is flaky (it failed on a second run of the real code)"
+                return
             res.outcome = "missed"
             res.note = "proven: a test exists that tells the real code from the bugged one, and your tests don't have it"
             res.suggested_test = SuggestedTest(code=code, path=test_path, fails_on_bug=True, passes_on_real_code=True)
@@ -332,6 +374,61 @@ async def _verify(ws: Workspace, c: AdapterClient, m: Mutant, res: MutantResult,
         p = ws.path(test_path)
         if p.exists():
             p.unlink()
+
+
+_IGNORE = re.compile(r"bugdrill:\s*ignore", re.I)
+
+
+def _marked_ignore(lines: list[str], line: int) -> bool:
+    """A `bugdrill: ignore` comment on a line, or alone on the line above it, silences that line."""
+    if 1 <= line <= len(lines) and _IGNORE.search(lines[line - 1]):
+        return True
+    if 2 <= line <= len(lines) + 1:
+        above = lines[line - 2].strip()
+        return bool(_IGNORE.search(above)) and above.startswith(("#", "//", "/*", "--", "*"))
+    return False
+
+
+def fingerprint(file: str, original: str, replacement: str) -> str:
+    """Identifies a planted bug by what it changes, not where, so it survives edits above it."""
+    norm = lambda s: "\n".join(l.strip() for l in s.strip().splitlines())  # noqa: E731
+    return hashlib.sha1(f"{file}\n{norm(original)}\n=>\n{norm(replacement)}".encode()).hexdigest()[:10]
+
+
+_NON_FINITE = re.compile(
+    r"""float\(\s*['"][+-]?(inf|infinity|nan)['"]\s*\)"""
+    r"|\bmath\.(inf|nan)\b|\b(np|numpy)\.(inf|nan|NaN|NAN|Inf|PINF|NINF)\b"
+    r"""|Decimal\(\s*['"][+-]?(inf|infinity|nan|snan)['"]"""
+    r"|sys\.float_info\.max|\b\d(\.\d+)?e\+?(3\d\d|[4-9]\d\d)\b",
+    re.I,
+)
+_HANDLES_NON_FINITE = re.compile(r"\b(inf|infinity|nan|isnan|isinf|isfinite|float_info)\b", re.I)
+
+
+def unrealistic_proof(test_code: str, source_text: str) -> str | None:
+    """A proof that only works with infinity, NaN or overflow-sized numbers usually means the
+    planted change doesn't matter for real inputs. Accept it only when the code itself deals
+    with such values."""
+    if _NON_FINITE.search(test_code) and not _HANDLES_NON_FINITE.search(source_text):
+        return "infinity, NaN or an overflow-sized number"
+    return None
+
+
+async def _flaky_tests(client: AdapterClient, reached: dict[str, dict[int, list[str]]], cfg: Config,
+                       baseline_s: float) -> list[str]:
+    """Run the tests that reach the changed lines once more on the real code. Any that fail now
+    passed a moment ago, so a failure from them would say nothing about a planted bug."""
+    tests = sorted({t for per in reached.values() for ids in per.values() for t in ids})
+    if not tests:
+        return []
+    timeout_s = cfg.timeout_s or max(30.0, baseline_s * 2 + 10)
+    run = await client.request("run_tests", {
+        "tests": tests, "timeout_s": timeout_s, "block_network": cfg.block_network,
+        "allow_hosts": cfg.allow_hosts, "fail_fast": False,
+    }, timeout=timeout_s + 60)
+    if run["status"] == "passed":
+        return []
+    return sorted(set(run.get("failed", [])) & set(tests))
 
 
 def _clip(m: Mutant, targets: dict[str, list[int]]) -> Mutant | None:

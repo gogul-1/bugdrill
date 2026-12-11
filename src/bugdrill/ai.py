@@ -523,7 +523,9 @@ class Brain:
             f"You write one small {framework} test that tells a correct implementation apart from a "
             "bugged one. It will be run twice: on the real code it MUST pass, on the bugged code it MUST "
             "fail. Write it in the same style as the project's existing tests, importing the code the same "
-            "way they do. No network, no sleeps, no randomness."
+            "way they do. No network, no sleeps, no randomness. Use only inputs a real caller would pass: "
+            "no infinity or NaN, no absurdly large values, and don't mock or patch the code under test. If "
+            "the two versions behave the same for every realistic input, return an empty code string."
         )
         examples = "\n\n".join(f"Existing test file {p}:\n{t}" for p, t in test_examples.items())
         user = (

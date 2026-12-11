@@ -21,6 +21,7 @@ class Mutant(BaseModel):
     source: Literal["rule", "ai"] = "rule"
     risk: float = 0.0
     id: str = ""
+    fingerprint: str = ""  # stable across pushes (no line numbers): used to silence a finding
 
 
 class SuggestedTest(BaseModel):
@@ -69,6 +70,8 @@ class Stats(BaseModel):
     ai_calls: int = 0
     ai_cost_usd: float = 0.0
     ai_tokens: int = 0
+    ignored: int = 0  # candidate bugs skipped because they were marked "not useful"
+    flaky_tests: list[str] = Field(default_factory=list)  # left out: they flip on the real code
 
 
 class RunMeta(BaseModel):

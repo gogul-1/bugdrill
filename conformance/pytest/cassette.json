@@ -1,212 +1,142 @@
 {
- "040037ed35735f6ac2a04f96": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_returns_new_total():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])  # total 30.0\\n    new_total = apply_discount(order, admin, 10)\\n    assert new_total == 27.0\\n\"\n}",
-  "tokens": 1098
- },
- "0968087def84968ac19c4427": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_cannot_refund_more_than_discounted_total():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 100.0, 1)])\\n    apply_discount(order, admin, 10)\\n    audit_log = FakeAuditLog()\\n    with pytest.raises(ValueError, match=\\\"refund is larger than what was paid\\\"):\\n        refund(order, 95.0, audit_log)\\n\"\n}",
-  "tokens": 1195
- },
  "1110a0dfc358bdd3db4c7eb8": {
   "cost_usd": 0.0,
   "kind": "mutants",
   "model": "gemini-3.8-flash",
-  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 40,\n      \"end_line\": 41,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Non-admin users can apply discounts without raising PermissionDenied.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 42,\n      \"end_line\": 42,\n      \"replacement\": \"    if percent <= 0 or percent >= MAX_DISCOUNT_PERCENT:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Discounts at the maximum cap of 30% are rejected instead of allowed.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 45,\n      \"end_line\": 45,\n      \"replacement\": \"    return order.discount\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"Applying a discount returns the discount amount rather than the updated total.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 50,\n      \"end_line\": 50,\n      \"replacement\": \"    paid = order_total(order)\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Refund limit calculation ignores discounts, allowing refunds exceeding what was paid.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 51,\n      \"end_line\": 51,\n      \"replacement\": \"    if amount >= paid - order.refunded:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Refunding the exact remaining balance of the order is rejected.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 53,\n      \"end_line\": 53,\n      \"replacement\": \"    order.refunded = amount\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Subsequent refunds overwrite previous refund totals instead of accumulating.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 54,\n      \"end_line\": 54,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Refund operations are no longer written to the audit log.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 55,\n      \"end_line\": 55,\n      \"replacement\": \"    return amount\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"Refund returns the current refund amount instead of total refunded so far.\"\n    }\n  ]\n}",
-  "tokens": 1938
+  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 40,\n      \"end_line\": 41,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Non-admin users can apply discounts without permission checks.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 42,\n      \"end_line\": 43,\n      \"replacement\": \"    if percent <= 0 or percent >= MAX_DISCOUNT_PERCENT:\\n        raise ValueError(f\\\"discount must be between 0 and {MAX_DISCOUNT_PERCENT}%\\\")\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Discounts equal to the maximum allowed percentage are rejected.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 44,\n      \"end_line\": 44,\n      \"replacement\": \"    order.discount = round(order_total(order) * percent, 2)\\n\",\n      \"pattern\": \"unit-confusion\",\n      \"description\": \"The discount percent is applied as a ratio without dividing by 100.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 50,\n      \"end_line\": 50,\n      \"replacement\": \"    paid = order_total(order)\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Refund limit calculation does not deduct discounts from what the customer paid.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 51,\n      \"end_line\": 52,\n      \"replacement\": \"    if amount >= paid - order.refunded:\\n        raise ValueError(\\\"refund is larger than what was paid\\\")\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Refunding the exact remaining balance of the order is rejected.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 53,\n      \"end_line\": 53,\n      \"replacement\": \"    order.refunded = amount\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"New refunds overwrite previous refunds instead of adding to the cumulative total.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 54,\n      \"end_line\": 54,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Refunds are not recorded in the audit log.\"\n    },\n    {\n      \"file\": \"shop/orders.py\",\n      \"start_line\": 55,\n      \"end_line\": 55,\n      \"replacement\": \"    return amount\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"refund returns the current refund amount instead of the total refunded amount.\"\n    }\n  ]\n}",
+  "tokens": 1988
  },
- "24b866631eaf851cb4291c6d": {
+ "24b94484022c5ab584a81386": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-3.5-flash",
-  "text": "{\"code\": \"import pytest\\n\\nfrom inv.stock import reserve\\n\\n\\ndef test_cannot_reserve_missing_sku():\\n    stock = {}\\n    with pytest.raises(ValueError):\\n        reserve(stock, \\\"pen\\\", 2)\\n\"}",
-  "tokens": 434
+  "text": "{\n  \"code\": \"from app.limits import RateLimiter\\n\\n\\ndef test_evicts_all_expired_requests():\\n    limiter = RateLimiter()\\n    for _ in range(5):\\n        limiter.allow(\\\"asha\\\", 0)\\n    limiter.allow(\\\"asha\\\", 100)\\n    assert list(limiter.calls[\\\"asha\\\"]) == [100]\\n\"\n}",
+  "tokens": 669
+ },
+ "2fb43e89dfd4f0a7358a37e1": {
+  "cost_usd": 0.0,
+  "kind": "test",
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"from shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_records_in_audit_log():\\n    order = Order(id=42, items=[(\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    refund(order, 5.0, audit_log)\\n    assert audit_log.entries == [(42, 5.0)]\\n\"\n}",
+  "tokens": 1173
  },
  "3201fa80bb10ddc1185ee460": {
   "cost_usd": 0.0,
   "kind": "mutants",
   "model": "gemini-4-hydrogen",
-  "text": "{\"bugs\":[{\"file\":\"app/limits.py\",\"start_line\":24,\"end_line\":24,\"replacement\":\"        if len(window) > MAX_REQUESTS:\\n\",\"pattern\":\"off-by-one\",\"description\":\"Users are allowed one extra request above MAX_REQUESTS before being blocked.\"},{\"file\":\"app/limits.py\",\"start_line\":22,\"end_line\":22,\"replacement\":\"        while window and window[0] < now - WINDOW_SECONDS:\\n\",\"pattern\":\"off-by-one\",\"description\":\"Requests made exactly WINDOW_SECONDS ago do not expire from the sliding window.\"},{\"file\":\"app/limits.py\",\"start_line\":22,\"end_line\":22,\"replacement\":\"        if window and window[0] <= now - WINDOW_SECONDS:\\n\",\"pattern\":\"wrong-logic\",\"description\":\"At most one expired timestamp is evicted per request, leaving older calls counted against the limit.\"},{\"file\":\"app/limits.py\",\"start_line\":20,\"end_line\":20,\"replacement\":\"        key = user_id\\n\",\"pattern\":\"remove-guard\",\"description\":\"User IDs are no longer normalized, allowing different casings or whitespace to bypass the limit.\"},{\"file\":\"app/limits.py\",\"start_line\":24,\"end_line\":26,\"replacement\":\"        if len(window) >= MAX_REQUESTS:\\n            return False\\n\",\"pattern\":\"missing-side-effect\",\"description\":\"Blocked requests are no longer recorded in the abuse log.\"},{\"file\":\"app/limits.py\",\"start_line\":26,\"end_line\":26,\"replacement\":\"            return True\\n\",\"pattern\":\"wrong-return\",\"description\":\"Requests that exceed the rate limit are still allowed instead of returning False.\"},{\"file\":\"app/limits.py\",\"start_line\":3,\"end_line\":3,\"replacement\":\"WINDOW_SECONDS = 60000\\n\",\"pattern\":\"unit-confusion\",\"description\":\"The rate-limit window is set to 60000 seconds instead of 60 seconds.\"},{\"file\":\"app/limits.py\",\"start_line\":27,\"end_line\":28,\"replacement\":\"        return True\\n\",\"pattern\":\"missing-side-effect\",\"description\":\"Allowed requests are never recorded in the user's window, so the rate limit is never triggered.\"}]}",
-  "tokens": 1778
+  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 24,\n      \"end_line\": 24,\n      \"replacement\": \"        if len(window) > MAX_REQUESTS:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Users are allowed one extra request beyond MAX_REQUESTS before being blocked.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 22,\n      \"end_line\": 22,\n      \"replacement\": \"        while window and window[0] < now - WINDOW_SECONDS:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"A request made exactly WINDOW_SECONDS ago is still counted against the current window.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 22,\n      \"end_line\": 22,\n      \"replacement\": \"        if window and window[0] <= now - WINDOW_SECONDS:\\n\",\n      \"pattern\": \"wrong-logic\",\n      \"description\": \"Only one expired request is evicted per call instead of all expired requests.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 20,\n      \"end_line\": 20,\n      \"replacement\": \"        key = user_id\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"User IDs are no longer normalized so different casings or whitespace bypass the shared limit.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 24,\n      \"end_line\": 26,\n      \"replacement\": \"        if len(window) >= MAX_REQUESTS:\\n            return False\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Blocked requests are no longer recorded in the abuse log.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 25,\n      \"end_line\": 25,\n      \"replacement\": \"            self.blocked.append((user_id, now))\\n\",\n      \"pattern\": \"wrong-field\",\n      \"description\": \"The abuse log records the raw user_id instead of the normalized key.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 3,\n      \"end_line\": 3,\n      \"replacement\": \"WINDOW_SECONDS = 60000\\n\",\n      \"pattern\": \"unit-confusion\",\n      \"description\": \"Window expiry is configured in milliseconds instead of seconds.\"\n    },\n    {\n      \"file\": \"app/limits.py\",\n      \"start_line\": 26,\n      \"end_line\": 26,\n      \"replacement\": \"            return True\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"Requests that exceed the limit still return True instead of being rejected.\"\n    }\n  ]\n}",
+  "tokens": 2004
  },
- "39910468416687bbe6a1d1ca": {
+ "3427d56b8f106f7708068ba8": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from inv.stock import reserve\\n\\n\\ndef test_reserve_exact_available_stock():\\n    stock = {\\\"pen\\\": 3}\\n    remaining = reserve(stock, \\\"pen\\\", 3)\\n    assert remaining == 0\\n    assert stock[\\\"pen\\\"] == 0\\n\"\n}",
-  "tokens": 432
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_cannot_exceed_paid_amount_with_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])\\n    admin = User(\\\"admin\\\", is_admin=True)\\n    apply_discount(order, admin, 10)\\n    with pytest.raises(ValueError, match=\\\"refund is larger than what was paid\\\"):\\n        refund(order, 28.0, FakeAuditLog())\\n\"\n}",
+  "tokens": 1231
  },
- "3b7db69c9b6b03642f1052d8": {
+ "38def07fb814430d43991be3": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"from app.limits import MAX_REQUESTS, RateLimiter\\n\\n\\ndef test_records_blocked_requests():\\n    limiter = RateLimiter()\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\" Asha \\\", 10.0)\\n    assert not limiter.allow(\\\" Asha \\\", 12.0)\\n    assert limiter.blocked == [(\\\"asha\\\", 12.0)]\\n\"}",
-  "tokens": 807
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"from app.limits import RateLimiter, MAX_REQUESTS\\n\\n\\ndef test_max_requests_strictly_enforced():\\n    limiter = RateLimiter()\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\"user\\\", 10.0) is True\\n    assert limiter.allow(\\\"user\\\", 10.0) is False\\n\"\n}",
+  "tokens": 662
  },
- "463bdf9349665624f6b5dde8": {
+ "4460ab1aa4a10f0d3ce7dced": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-4-hydrogen",
-  "text": "{\"code\":\"from app.limits import MAX_REQUESTS, RateLimiter\\n\\n\\ndef test_blocks_request_above_max_requests():\\n    limiter = RateLimiter()\\n    results = [limiter.allow(\\\"asha\\\", float(i)) for i in range(MAX_REQUESTS)]\\n    assert all(results)\\n    assert not limiter.allow(\\\"asha\\\", float(MAX_REQUESTS))\\n\"}",
-  "tokens": 805
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"import pytest\\n\\nfrom inv.stock import reserve\\n\\n\\ndef test_reserve_exact_available_quantity():\\n    stock = {\\\"pen\\\": 5}\\n    assert reserve(stock, \\\"pen\\\", 5) == 0\\n    assert stock[\\\"pen\\\"] == 0\\n\"\n}",
+  "tokens": 482
  },
- "5e911bc37c3fb8990573adcd": {
+ "53bbb5deb374626c4569f29a": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-4-hydrogen",
-  "text": "{\"code\":\"from app.limits import MAX_REQUESTS, RateLimiter\\n\\n\\ndef test_records_blocked_requests():\\n    limiter = RateLimiter()\\n    for t in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\"  Asha \\\", float(t)) is True\\n    assert limiter.blocked == []\\n\\n    assert limiter.allow(\\\"ASHA\\\", 10.0) is False\\n    assert limiter.blocked == [(\\\"asha\\\", 10.0)]\\n\"}",
-  "tokens": 846
- },
- "5f45efdb5dd9e9c25ed80f66": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\"code\": \"import pytest\\nfrom shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_multiple_refunds_accumulate():\\n    order = Order(id=1, items=[(\\\"item\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    refund(order, 5.0, audit_log)\\n    result = refund(order, 7.0, audit_log)\\n    assert result == 12.0\\n    assert order.refunded == 12.0\\n\"}",
-  "tokens": 1142
- },
- "5f7a454ef76c2a4d162b1ce8": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, PermissionDenied, User, apply_discount\\n\\n\\ndef test_non_admin_cannot_apply_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4)])\\n    user = User(\\\"bob\\\", is_admin=False)\\n    with pytest.raises(PermissionDenied):\\n        apply_discount(order, user, 10)\\n\"\n}",
-  "tokens": 1083
- },
- "738758991ade3d7729ee7553": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from inv.stock import reserve\\n\\n\\ndef test_reserve_reduces_stock_level():\\n    stock = {\\\"pen\\\": 5}\\n    remaining = reserve(stock, \\\"pen\\\", 2)\\n    assert remaining == 3\\n    assert stock[\\\"pen\\\"] == 3\\n\"\n}",
-  "tokens": 435
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculates_correct_discount_and_total():\\n    admin = User(\\\"admin\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"item\\\", 100.0, 1)])\\n    discounted_total = apply_discount(order, admin, 10)\\n    assert order.discount == 10.0\\n    assert discounted_total == 90.0\\n\"\n}",
+  "tokens": 1189
  },
  "75e441f1d139ac6269a900b1": {
   "cost_usd": 0.0,
   "kind": "mutants",
-  "model": "gemini-4-hydrogen",
-  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 7,\n      \"end_line\": 8,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Negative or zero people values are no longer rejected with a ValueError.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    if people < 0:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Splitting among zero people raises ZeroDivisionError instead of ValueError.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base + 1 if i <= extra else base for i in range(people)]\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"One extra person receives an additional cent, making the shares sum to more than the total.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base if i < extra else base + 1 for i in range(people)]\\n\",\n      \"pattern\": \"inverted-condition\",\n      \"description\": \"The extra cent is added to the wrong group of shares, breaking the total sum.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base - 1 if i < extra else base for i in range(people)]\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Remainder shares subtract a cent instead of adding one, leaving the total short.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 9,\n      \"end_line\": 10,\n      \"replacement\": \"    base = total_cents // people\\n    return [base for _ in range(people)]\\n\",\n      \"pattern\": \"wrong-return\",\n      \"description\": \"Remainder cents are discarded instead of distributed, so uneven splits do not add up to the total.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base + 1 if i < base else base for i in range(people)]\\n\",\n      \"pattern\": \"wrong-field\",\n      \"description\": \"Uses the base amount instead of the remainder count to decide how many shares get an extra cent.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base + 1 if i < extra else base for i in range(people - 1)]\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Drops the last person's share from the returned list.\"\n    }\n  ]\n}",
-  "tokens": 1877
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 7,\n      \"end_line\": 8,\n      \"replacement\": \"    if people < 0:\\n        raise ValueError(\\\"people must be positive\\\")\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Zero people is now accepted by the guard check, leading to an uncaught ZeroDivisionError.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base + 1 if i <= extra else base for i in range(people)]\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"An extra cent is assigned to one too many people, causing the total shares to exceed total cents.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base - 1 if i < extra else base for i in range(people)]\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Extra cents are subtracted instead of added to the initial shares.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 9,\n      \"end_line\": 9,\n      \"replacement\": \"    base, extra = divmod(people, total_cents)\\n\",\n      \"pattern\": \"wrong-field\",\n      \"description\": \"Arguments to divmod are reversed, dividing people count by total cents instead of total cents by people.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 10,\n      \"end_line\": 10,\n      \"replacement\": \"    return [base for i in range(people)]\\n\",\n      \"pattern\": \"wrong-logic\",\n      \"description\": \"Remainder cents are omitted entirely, leaving the sum of shares below the total bill.\"\n    },\n    {\n      \"file\": \"calc/money.py\",\n      \"start_line\": 7,\n      \"end_line\": 8,\n      \"replacement\": \"    if people > 0:\\n        raise ValueError(\\\"people must be positive\\\")\\n\",\n      \"pattern\": \"inverted-condition\",\n      \"description\": \"The validation check condition is inverted, rejecting positive values for people instead of non-positive values.\"\n    }\n  ]\n}",
+  "tokens": 1250
  },
- "77d8b4b93731c7ad12310cb8": {
+ "8574ea6dcb7e85607a693a88": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"from app.limits import MAX_REQUESTS, WINDOW_SECONDS, RateLimiter\\n\\n\\ndef test_expires_requests_at_window_boundary():\\n    limiter = RateLimiter()\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\"asha\\\", 0)\\n    assert limiter.allow(\\\"asha\\\", WINDOW_SECONDS)\\n\"}",
-  "tokens": 806
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"from app.limits import RateLimiter\\n\\n\\ndef test_user_id_normalization_enforces_shared_limit():\\n    limiter = RateLimiter()\\n    assert limiter.allow(\\\"asha\\\", 0) is True\\n    assert limiter.allow(\\\" ASHA \\\", 0) is True\\n    assert limiter.allow(\\\"Asha\\\", 0) is True\\n    assert limiter.allow(\\\"  asha\\\", 0) is True\\n    assert limiter.allow(\\\"ASHA  \\\", 0) is True\\n    assert limiter.allow(\\\"ASHA\\\", 0) is False\\n\"\n}",
+  "tokens": 706
  },
- "7a1a69c79f793562e7484a83": {
+ "8c2975c11221663fb6deddf1": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_invalid_percentage():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"item\\\", 100.0, 1)])\\n\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, 0)\\n\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, 50)\\n\"\n}",
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_exceeding_paid_amount_raises_error():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    with pytest.raises(ValueError, match=\\\"refund is larger than what was paid\\\"):\\n        refund(order, 25.0, audit_log)\\n\"\n}",
+  "tokens": 1200
+ },
+ "93a2ebc2d0b955e5a8b30eea": {
+  "cost_usd": 0.0,
+  "kind": "test",
+  "model": "gemini-3.8-flash",
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, PermissionDenied, User, apply_discount\\n\\n\\ndef test_non_admin_cannot_apply_discount():\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4)])\\n    user = User(\\\"bob\\\", is_admin=False)\\n    with pytest.raises(PermissionDenied):\\n        apply_discount(order, user, 10)\\n\"\n}",
   "tokens": 1132
  },
- "7eaa2ab37759f02bcdca4dd9": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_cannot_refund_more_than_paid():\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError, match=\\\"refund is larger than what was paid\\\"):\\n        refund(order, 25.0, FakeAuditLog())\\n\"\n}",
-  "tokens": 1137
- },
- "8ad15f6495b6ca4ebade7414": {
+ "94c925306179b39086ab16ce": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-3.5-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom inv.stock import reserve\\n\\n\\ndef test_reserve_calculates_remaining_stock():\\n    stock = {\\\"pen\\\": 5}\\n    remaining = reserve(stock, \\\"pen\\\", 2)\\n    assert remaining == 3\\n    assert stock[\\\"pen\\\"] == 3\\n\"\n}",
-  "tokens": 444
+  "text": "{\n  \"code\": \"from app.limits import RateLimiter\\n\\n\\ndef test_records_blocked_requests():\\n    limiter = RateLimiter()\\n    for _ in range(5):\\n        assert limiter.allow(\\\"asha\\\", 10.0)\\n    assert not limiter.allow(\\\"asha\\\", 10.0)\\n    assert limiter.blocked == [(\\\"asha\\\", 10.0)]\\n\"\n}",
+  "tokens": 682
  },
- "94a96f8360cb0abdc01b36d9": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"from app.limits import MAX_REQUESTS, RateLimiter\\n\\n\\ndef test_rate_limit_ignores_case_and_whitespace_in_user_id():\\n    limiter = RateLimiter()\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\"asha\\\", 0)\\n    assert not limiter.allow(\\\"  ASHA \\\", 0)\\n    assert limiter.blocked == [(\\\"asha\\\", 0)]\\n\"}",
-  "tokens": 813
- },
- "a3f56d3f1edcd9927ab9f6da": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_returns_discounted_total():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"pen\\\", 2.5, 4), (\\\"book\\\", 20.0, 1)])  # total = 30.0\\n    new_total = apply_discount(order, admin, 10)  # 10% discount = 3.0\\n    assert new_total == 27.0\\n\"\n}",
-  "tokens": 1133
- },
- "a4091252d5ea1dfd0b79d705": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculates_correct_discount_amount():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 50.0, 2)])  # total = 100.0\\n\\n    discounted_total = apply_discount(order, admin, 10.0)\\n\\n    assert order.discount == 10.0\\n    assert discounted_total == 90.0\\n\"}",
-  "tokens": 1147
- },
- "af10af62d788ed660e7cf92d": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from shop.orders import Order, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_records_in_audit_log():\\n    order = Order(id=42, items=[(\\\"book\\\", 20.0, 1)])\\n    audit_log = FakeAuditLog()\\n    refund(order, 5.0, audit_log)\\n    assert audit_log.entries == [(42, 5.0)]\\n\"\n}",
-  "tokens": 1125
- },
- "b2024c6a04e6337401669334": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_cannot_refund_more_than_discounted_total():\\n    admin = User(\\\"admin\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 100.0, 1)])\\n    apply_discount(order, admin, 10)  # total 100.0, discount 10.0, paid 90.0\\n    audit_log = FakeAuditLog()\\n    with pytest.raises(ValueError, match=\\\"refund is larger than what was paid\\\"):\\n        refund(order, 95.0, audit_log)\\n\"\n}",
-  "tokens": 1202
- },
- "b7e4a15cfa9b61e74fc26e3b": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-4-hydrogen",
-  "text": "{\"code\": \"from app.limits import MAX_REQUESTS, WINDOW_SECONDS, RateLimiter\\n\\n\\ndef test_evicts_all_expired_timestamps():\\n    limiter = RateLimiter()\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\"asha\\\", 0)\\n\\n    assert limiter.allow(\\\"asha\\\", WINDOW_SECONDS)\\n    assert list(limiter.calls[\\\"asha\\\"]) == [WINDOW_SECONDS]\\n\"}",
-  "tokens": 825
- },
- "c17702e9a501bbc9869ef2f7": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculates_correct_discount_amount():\\n    order = Order(id=1, items=[(\\\"book\\\", 50.0, 2)])\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    total_after_discount = apply_discount(order, admin, 10)\\n    assert order.discount == 10.0\\n    assert total_after_discount == 90.0\\n\"\n}",
-  "tokens": 1149
- },
- "c4d6beee11322a17f0e33f64": {
+ "b4ee6d50a3e8a8fe6cf07cb8": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-3.5-flash",
-  "text": "{\"code\": \"from inv.stock import reserve\\n\\n\\ndef test_reserve_subtracts_quantity_from_stock():\\n    stock = {\\\"pen\\\": 5}\\n    remaining = reserve(stock, \\\"pen\\\", 2)\\n    assert remaining == 3\\n    assert stock[\\\"pen\\\"] == 3\\n\"}",
-  "tokens": 435
+  "text": "{\n  \"code\": \"from app.limits import MAX_REQUESTS, RateLimiter\\n\\n\\ndef test_records_blocked_requests():\\n    limiter = RateLimiter()\\n    user = \\\" Asha \\\"\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(user, 10.0) is True\\n\\n    assert limiter.allow(user, 10.0) is False\\n    assert limiter.blocked == [(\\\"asha\\\", 10.0)]\\n\"\n}",
+  "tokens": 675
  },
- "d61c52e42a92a1a6e53a63d9": {
+ "b79f65f5f355b6ffd16cd6f0": {
   "cost_usd": 0.0,
   "kind": "test",
   "model": "gemini-3.5-flash",
-  "text": "{\n  \"code\": \"import pytest\\n\\nfrom inv.stock import reserve\\n\\n\\ndef test_cannot_reserve_unstocked_item():\\n    stock = {}\\n    with pytest.raises(ValueError, match=\\\"only 0 left\\\"):\\n        reserve(stock, \\\"notebook\\\", 1)\\n\"\n}",
-  "tokens": 439
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_calculation():\\n    admin = User(\\\"admin\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 100.0, 1)])\\n    new_total = apply_discount(order, admin, 10)\\n    assert order.discount == 10.0\\n    assert new_total == 90.0\\n\"\n}",
+  "tokens": 1193
  },
- "e16a1067fffe37be6fe66b0e": {
+ "ddfbad9cef7a37aac6d8d708": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from shop.orders import MAX_DISCOUNT_PERCENT, Order, User, apply_discount\\n\\n\\ndef test_apply_max_discount_allowed():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"item\\\", 100.0, 1)])\\n    new_total = apply_discount(order, admin, MAX_DISCOUNT_PERCENT)\\n    assert order.discount == 30.0\\n    assert new_total == 70.0\\n\"\n}",
-  "tokens": 1119
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"from app.limits import RateLimiter\\n\\n\\ndef test_blocked_log_uses_normalized_user_id():\\n    limiter = RateLimiter()\\n    user_id = \\\"  Asha \\\"\\n    for _ in range(6):\\n        limiter.allow(user_id, 0.0)\\n    assert limiter.blocked == [(\\\"asha\\\", 0.0)]\\n\"\n}",
+  "tokens": 665
  },
- "ecdcd4dd57706138da25c7dc": {
+ "ee2b710e937ba261fe438164": {
   "cost_usd": 0.0,
   "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"import pytest\\n\\nfrom inv.stock import reserve\\n\\n\\ndef test_reserve_insufficient_stock_raises_value_error():\\n    stock = {\\\"pen\\\": 1}\\n    with pytest.raises(ValueError):\\n        reserve(stock, \\\"pen\\\", 2)\\n\"\n}",
-  "tokens": 441
- },
- "f6dbe025c030131cc40d5c25": {
-  "cost_usd": 0.0,
-  "kind": "test",
-  "model": "gemini-3.8-flash",
-  "text": "{\n  \"code\": \"from shop.orders import Order, order_total, refund\\n\\n\\nclass FakeAuditLog:\\n    def __init__(self):\\n        self.entries = []\\n\\n    def record(self, order_id, amount):\\n        self.entries.append((order_id, amount))\\n\\n\\ndef test_refund_full_balance():\\n    order = Order(id=1, items=[(\\\"item\\\", 10.0, 1)])\\n    total = order_total(order)\\n    log = FakeAuditLog()\\n    assert refund(order, total, log) == total\\n    assert order.refunded == total\\n\"\n}",
-  "tokens": 1130
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount, MAX_DISCOUNT_PERCENT\\n\\n\\ndef test_apply_max_discount():\\n    admin = User(\\\"admin\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"item\\\", 100.0, 1)])\\n    total = apply_discount(order, admin, MAX_DISCOUNT_PERCENT)\\n    assert total == 70.0\\n    assert order.discount == 30.0\\n\"\n}",
+  "tokens": 1207
  },
  "f70d0cbb57a5efcdb3525979": {
   "cost_usd": 0.0,
   "kind": "mutants",
   "model": "gemini-3.8-flash",
-  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 5,\n      \"end_line\": 5,\n      \"replacement\": \"    if available <= qty:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Stock reservation fails when requested quantity exactly matches available inventory.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 5,\n      \"end_line\": 6,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Insufficient inventory check is bypassed, allowing stock to go negative.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    stock[sku] = available + qty\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Reserved quantity is added to inventory instead of subtracted.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    stock[sku] = available\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Stock count is not reduced after a reservation.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 4,\n      \"end_line\": 4,\n      \"replacement\": \"    available = stock.get(sku, qty)\\n\",\n      \"pattern\": \"wrong-default\",\n      \"description\": \"Missing inventory keys default to requested quantity instead of zero, allowing non-existent stock to be reserved.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    stock[sku] = qty\\n\",\n      \"pattern\": \"wrong-field\",\n      \"description\": \"Stock count is overwritten with the reserved quantity instead of the remaining inventory.\"\n    }\n  ]\n}",
-  "tokens": 1110
+  "text": "{\n  \"bugs\": [\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 5,\n      \"end_line\": 5,\n      \"replacement\": \"    if available <= qty:\\n\",\n      \"pattern\": \"off-by-one\",\n      \"description\": \"Reservation fails when requested quantity exactly equals available stock.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 5,\n      \"end_line\": 6,\n      \"replacement\": \"    pass\\n\",\n      \"pattern\": \"remove-guard\",\n      \"description\": \"Reservations proceed even when requested quantity exceeds available stock.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    stock[sku] = available + qty\\n\",\n      \"pattern\": \"wrong-arithmetic\",\n      \"description\": \"Reserving stock increases inventory instead of deducting from it.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 4,\n      \"end_line\": 4,\n      \"replacement\": \"    available = stock.get(sku, qty)\\n\",\n      \"pattern\": \"wrong-default\",\n      \"description\": \"Missing SKUs default to having enough inventory to satisfy the reservation.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    stock[sku] = available\\n\",\n      \"pattern\": \"missing-side-effect\",\n      \"description\": \"Reserving stock leaves the inventory level unchanged.\"\n    },\n    {\n      \"file\": \"inv/stock.py\",\n      \"start_line\": 7,\n      \"end_line\": 7,\n      \"replacement\": \"    stock[sku] = qty\\n\",\n      \"pattern\": \"wrong-field\",\n      \"description\": \"Remaining stock is set to the requested quantity rather than the leftover inventory.\"\n    }\n  ]\n}",
+  "tokens": 1102
+ },
+ "fb4fd3a19549dce2aa61849b": {
+  "cost_usd": 0.0,
+  "kind": "test",
+  "model": "gemini-3.5-flash",
+  "text": "{\n  \"code\": \"from app.limits import RateLimiter, MAX_REQUESTS, WINDOW_SECONDS\\n\\n\\ndef test_request_at_exact_window_expiry_is_allowed():\\n    limiter = RateLimiter()\\n    for _ in range(MAX_REQUESTS):\\n        assert limiter.allow(\\\"asha\\\", 0.0)\\n    assert limiter.allow(\\\"asha\\\", float(WINDOW_SECONDS))\\n\"\n}",
+  "tokens": 671
+ },
+ "fc8b6536e1cf148649a83a7f": {
+  "cost_usd": 0.0,
+  "kind": "test",
+  "model": "gemini-3.8-flash",
+  "text": "{\n  \"code\": \"import pytest\\nfrom shop.orders import Order, User, apply_discount\\n\\n\\ndef test_apply_discount_exceeding_max_percent():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, 50)\\n\\n\\ndef test_apply_discount_non_positive_percent():\\n    admin = User(\\\"asha\\\", is_admin=True)\\n    order = Order(id=1, items=[(\\\"book\\\", 20.0, 1)])\\n    with pytest.raises(ValueError):\\n        apply_discount(order, admin, 0)\\n\"\n}",
+  "tokens": 1240
  }
 }

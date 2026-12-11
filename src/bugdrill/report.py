@@ -109,6 +109,9 @@ def _mutant_block(i: int, res: MutantResult) -> list[str]:
             "</details>",
             "",
         ]
+    if m.fingerprint:
+        lines += ["<sub>Not useful? Add `\"" + m.fingerprint + "\"` to `ignore` in `.bugdrill.toml`, "
+                  "or put a `bugdrill: ignore` comment on the line.</sub>", ""]
     return lines
 
 
@@ -116,6 +119,8 @@ def _footer(r: Report) -> list[str]:
     s = r.stats
     fw = ", ".join(r.frameworks) or "none"
     bits = [f"{s.planted} bug(s) planted", f"{s.duration_s:.0f}s", f"frameworks: {fw}"]
+    if s.ignored:
+        bits.append(f"{s.ignored} silenced")
     if r.ai_enabled:
         bits.append(f"AI: {s.ai_calls} call(s), ~${s.ai_cost_usd:.3f}")
     else:

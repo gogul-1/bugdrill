@@ -73,7 +73,7 @@ Common options:
 | `--provider groq --model <name>` | Choose the provider and model for this run |
 | `-v` | Show each planted bug as it runs |
 
-To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.2.1`.
+To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.3.0`.
 
 **Install it permanently instead (optional):**
 
@@ -115,7 +115,7 @@ jobs:
       # Install whatever your tests need, exactly as in your normal CI:
       - run: pip install -r requirements.txt pytest
 
-      - uses: gogul-1/bugdrill@v0.2.1
+      - uses: gogul-1/bugdrill@v0.3.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
@@ -165,7 +165,7 @@ permissions:
   pull-requests: write
 
 # ...
-      - uses: gogul-1/bugdrill@v0.2.1
+      - uses: gogul-1/bugdrill@v0.3.0
         with:
           history: true
           dashboard-url: https://YOUR-NAME.github.io/YOUR-REPO/   # optional: linked from every PR comment
@@ -248,6 +248,8 @@ workers = 4                 # parallel copies of the repo
 block_network = true        # tests can't reach the internet while bugs are planted
 allow_hosts = ["db"]        # except these hosts (e.g. a database service container)
 exclude = ["migrations/*"]  # never plant bugs in these files
+ignore = ["3f9c2a71be"]     # findings marked "not useful" (the code shown under each one)
+flaky_check = true          # re-run the tests once and leave out any that flip
 
 [ai]
 provider = "auto"           # or anthropic, gemini, openai, openrouter, groq, ..., none
@@ -272,6 +274,32 @@ options = { pytest_args = ["-p", "no:xdist"] }   # extra pytest arguments
 | ⚠️ | A test this PR **weakened**: deleted, skipped without an issue link, assertion removed or loosened, retries added | Check it was intended; link an issue in the skip reason |
 | ✅ | Bugs your tests caught | Nothing |
 | ❔ | Survivors bugdrill couldn't prove matter | Not counted as misses; look if you're curious |
+
+### How bugdrill avoids false alarms
+
+- **A miss needs a proof.** A planted bug is reported as missed only when a test exists that
+  passes on your code, fails on the bugged copy, and passes on your code again when re-run.
+- **Realistic inputs only.** A proof that relies on infinity, NaN or overflow-sized numbers is
+  thrown out, unless your code handles such values itself. Planted changes that make no difference
+  for real inputs stay ❔ and are never counted as misses.
+- **Flaky tests are left out.** Before planting anything, bugdrill runs the tests that reach your
+  change a second time. Any that fail on the unchanged code are named in the report and ignored,
+  so they can't "catch" or "miss" anything.
+
+### Silencing a finding
+
+If a finding isn't useful, silence it in either of two ways:
+
+- **In the code:** put a `bugdrill: ignore` comment on the line, or alone on the line above it.
+  bugdrill then never plants bugs there. On a test line, it hides that weakened-test warning.
+  ```python
+  if retries > 10:  # bugdrill: ignore  (any limit works here)
+  ```
+- **In the config:** every missed bug in the PR comment shows a short code. Add it to `ignore`
+  in `.bugdrill.toml`. The code depends on what the change is, not its line number, so it keeps
+  working when the file is edited above it.
+
+The PR comment footer counts silenced findings, so nothing disappears without a trace.
 
 ## Troubleshooting
 

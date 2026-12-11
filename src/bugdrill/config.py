@@ -43,6 +43,8 @@ class Config(BaseModel):
     block_network: bool = True
     allow_hosts: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)  # glob patterns of files never mutated
+    ignore: list[str] = Field(default_factory=list)  # fingerprints of findings marked "not useful"
+    flaky_check: bool = True  # re-run the reaching tests on the real code; drop tests that flip
     frameworks: list[str] | None = None  # force these instead of detecting
     adapters: dict[str, AdapterConfig] = Field(default_factory=dict)
     ai: AIConfig = Field(default_factory=AIConfig)

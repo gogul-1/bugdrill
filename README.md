@@ -10,7 +10,7 @@ bugdrill runs on a pull request. It plants small, realistic bugs into the lines 
    Suggested test (verified: fails on the bug, passes on your code) ▸
 ```
 
-> Status: **v0.2 preview.** pytest is supported today; Vitest and Playwright adapters are next on the [roadmap](#roadmap). On seeded projects with known weak spots, it flagged **12/12**, proved **11/12** with a verified test, and raised **0 false alarms** on well-tested code ([evals](docs/EVALS.md), reproducible with no key).
+> Status: **v0.3 preview.** pytest is supported today; Vitest and Playwright adapters are next on the [roadmap](#roadmap). On seeded projects with known weak spots, it flagged **12/12**, proved **10/12** with a verified test, and raised **0 false alarms** on well-tested code ([evals](docs/EVALS.md), reproducible with no key).
 
 ## Why
 
@@ -62,7 +62,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest   # whatever your tests need
-      - uses: gogul-1/bugdrill@v0.2.1
+      - uses: gogul-1/bugdrill@v0.3.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional
 ```
