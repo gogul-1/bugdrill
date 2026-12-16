@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.1 (2026-12-16)
+
+Security fix. **Upgrade if you run bugdrill on pull requests.**
+
+- **Secrets no longer reach the tests.** Before this release the test processes inherited the
+  whole environment, so code in a pull request could read the AI key and, in the GitHub Action,
+  the job's GitHub token. Tests now run without AI keys, GitHub and runner tokens, or any
+  secret-looking variable. Use `pass_env` for one your tests really need.
+- On Linux, bugdrill's own process can no longer be read through `/proc` by the tests it starts.
+  The Action runs bugdrill with `exec`, so no shell holding the key is left behind.
+- The Action's test step has no GitHub token. The pull request is looked up in an earlier step,
+  and git is authenticated only for the Action's own fetch and push.
+- In GitHub Actions, `pass_env`, `allow_hosts`, `block_network`, `ai.base_url` and
+  `ai.api_key_env` come from the base branch's settings, so a pull request can't redirect the AI
+  key or loosen its own run.
+- Setup guide: add `persist-credentials: false` to `actions/checkout`, so the token isn't stored
+  in `.git/config`.
+
 ## v0.3.0 (2026-12-11)
 
 Fewer false alarms:

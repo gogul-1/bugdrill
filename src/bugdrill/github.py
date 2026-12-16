@@ -56,6 +56,16 @@ def _pr() -> dict:
     event = _event()
     if event.get("pull_request"):
         return event["pull_request"]
+    # The GitHub Action looks the pull request up in an earlier step and leaves it in a file, so
+    # the step that runs the tests needs no GitHub token.
+    pr_file = os.environ.get("BUGDRILL_PR_FILE")
+    if pr_file and Path(pr_file).is_file():
+        try:
+            pr = json.loads(Path(pr_file).read_text(encoding="utf-8") or "{}")
+            if isinstance(pr, dict) and pr.get("number"):
+                return pr
+        except ValueError:
+            pass
     if os.environ.get("GITHUB_REF_TYPE", "branch") == "branch" and os.environ.get("GITHUB_EVENT_NAME") in (
             "push", "workflow_dispatch"):
         branch = os.environ.get("GITHUB_REF_NAME", "")

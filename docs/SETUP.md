@@ -73,7 +73,7 @@ Common options:
 | `--provider groq --model <name>` | Choose the provider and model for this run |
 | `-v` | Show each planted bug as it runs |
 
-To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.3.0`.
+To pin a version, use `git+https://github.com/gogul-1/bugdrill@v0.3.1`.
 
 **Install it permanently instead (optional):**
 
@@ -106,7 +106,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # bugdrill needs the base branch to find what changed
+          fetch-depth: 0               # bugdrill needs the base branch to find what changed
+          persist-credentials: false   # keep the job token out of .git/config, away from tests
 
       - uses: actions/setup-python@v5
         with:
@@ -115,7 +116,7 @@ jobs:
       # Install whatever your tests need, exactly as in your normal CI:
       - run: pip install -r requirements.txt pytest
 
-      - uses: gogul-1/bugdrill@v0.3.0
+      - uses: gogul-1/bugdrill@v0.3.1
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
@@ -165,7 +166,7 @@ permissions:
   pull-requests: write
 
 # ...
-      - uses: gogul-1/bugdrill@v0.3.0
+      - uses: gogul-1/bugdrill@v0.3.1
         with:
           history: true
           dashboard-url: https://YOUR-NAME.github.io/YOUR-REPO/   # optional: linked from every PR comment
@@ -250,6 +251,7 @@ allow_hosts = ["db"]        # except these hosts (e.g. a database service contai
 exclude = ["migrations/*"]  # never plant bugs in these files
 ignore = ["3f9c2a71be"]     # findings marked "not useful" (the code shown under each one)
 flaky_check = true          # re-run the tests once and leave out any that flip
+pass_env = ["DB_PASSWORD"]  # secret-looking env vars your tests need (AI keys and GitHub tokens never pass)
 
 [ai]
 provider = "auto"           # or anthropic, gemini, openai, openrouter, groq, ..., none

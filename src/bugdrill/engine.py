@@ -165,6 +165,12 @@ async def _run_framework(repo: Path, cfg: Config, spec: AdapterSpec, changes: gi
                 f"The {spec.name} tests don't pass on the unmodified code (status: {cov['status']}), "
                 "so bugdrill can't tell whether they catch planted bugs. Fix the failing tests first."
             )
+            if client.withheld:
+                report.warnings.append(
+                    "bugdrill hides secret-looking environment variables from your tests "
+                    f"({', '.join(client.withheld[:8])}{' …' if len(client.withheld) > 8 else ''}). "
+                    "If a test needs one, list it in `pass_env` in .bugdrill.toml (AI keys and GitHub "
+                    "tokens are never passed).")
             if cov.get("output_tail"):
                 report.warnings.append(cov["output_tail"][-1500:])
             if ai_task is not None:

@@ -1,6 +1,6 @@
 [project]
 name = "bugdrill"
-version = "0.3.0"
+version = "0.3.1"
 description = "Plant realistic bugs in the code a PR changed and prove whether your tests notice. AI suggests, test runs decide."
 readme = "README.md"
 requires-python = ">=3.11"

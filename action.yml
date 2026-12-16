@@ -62,26 +62,42 @@ runs:
         GH_TOKEN: ${{ github.token }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
+        # Authenticate git with the job token only for these commands, so actions/checkout can use
+        # persist-credentials: false (the token then isn't left in .git/config for tests to read).
+        gitauth() {
+          if git config --get "http.${GITHUB_SERVER_URL}/.extraheader" >/dev/null 2>&1; then git "$@"; return; fi
+          git -c "http.${GITHUB_SERVER_URL}/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" "$@"
+        }
+        PR_FILE="$RUNNER_TEMP/bugdrill-pr.json"
+        : > "$PR_FILE"
         BASE="${GITHUB_BASE_REF:-}"
         if [ -z "$BASE" ] && [ "${GITHUB_REF_TYPE:-branch}" = "branch" ]; then
-          # A push or a manual run on a branch: compare with the base of its open pull request, if any.
-          BASE=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open \
-                 --json baseRefName -q '.[0].baseRefName' 2>/dev/null || true)
+          # A push or a manual run on a branch: use its open pull request, if any. Saved to a file
+          # so the step that runs the tests doesn't need the GitHub token.
+          gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}&state=open&per_page=1" \
+            -q '.[0] // empty' > "$PR_FILE" 2>/dev/null || : > "$PR_FILE"
+          if [ -s "$PR_FILE" ]; then
+            BASE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base"]["ref"])' "$PR_FILE" 2>/dev/null || true)
+          fi
         fi
+        echo "pr_file=${PR_FILE}" >> "$GITHUB_OUTPUT"
         BASE="${BASE:-$DEFAULT_BRANCH}"
         if [ -n "$BASE" ]; then
-          git fetch --no-tags --quiet origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}" || true
-          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then git fetch --quiet --unshallow || true; fi
+          gitauth fetch --no-tags --quiet origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}" || true
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then gitauth fetch --quiet --unshallow || true; fi
           echo "ref=origin/${BASE}" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Run bugdrill
       id: run
       shell: bash
+      # No GitHub token here: this step runs the project's tests, which may come from the PR.
       env:
         BUGDRILL_PR_INTENT: "${{ github.event.pull_request.title }}\n\n${{ github.event.pull_request.body }}"
         BUGDRILL_DASHBOARD_URL: ${{ inputs.dashboard-url }}
-        GITHUB_TOKEN: ${{ github.token }}
+        BUGDRILL_PR_FILE: ${{ steps.base.outputs.pr_file }}
+        GITHUB_TOKEN: ""
+        GH_TOKEN: ""
         BASE: ${{ steps.base.outputs.ref }}
         PROVIDER: ${{ inputs.provider }}
         MODEL: ${{ inputs.model }}
@@ -89,22 +105,21 @@ runs:
         WORKERS: ${{ inputs.workers }}
       run: |
         set -uo pipefail
-        ARGS=(run --format markdown --output "$RUNNER_TEMP/bugdrill.md" --json-output "$RUNNER_TEMP/bugdrill.json"
+        ARGS=(run --ci-safe --format markdown --output "$RUNNER_TEMP/bugdrill.md" --json-output "$RUNNER_TEMP/bugdrill.json"
               --budget "$BUDGET" --workers "$WORKERS")
         if [ -n "$PROVIDER" ] && [ "$PROVIDER" != "auto" ]; then ARGS+=(--provider "$PROVIDER"); fi
         if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
         if [ -n "$BASE" ]; then ARGS+=(--base "$BASE"); fi
-        if ! "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" "${ARGS[@]}"; then
-          echo "::warning::bugdrill could not complete. This never blocks your PR."
-          printf '<!-- bugdrill-report -->\n## 🧪 bugdrill\nSkipped: bugdrill hit an internal error. See the job log.\n' > "$RUNNER_TEMP/bugdrill.md"
-          echo '{"stats": {"caught": 0, "missed": 0}}' > "$RUNNER_TEMP/bugdrill.json"
-        fi
-        python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['stats']; print(f\"caught={s.get('caught',0)}\nmissed={s.get('missed',0)}\")" "$RUNNER_TEMP/bugdrill.json" >> "$GITHUB_OUTPUT"
+        # exec: bugdrill replaces this shell, so no shell process holding the AI key stays around
+        # for the tests to read through /proc. bugdrill then makes its own memory unreadable and
+        # never fails the job (--ci-safe writes a "skipped" report and the outputs instead).
+        exec "$RUNNER_TEMP/bugdrill-venv/bin/bugdrill" "${ARGS[@]}"
 
     - name: Report
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
+        BUGDRILL_PR_FILE: ${{ steps.base.outputs.pr_file }}
         COMMENT: ${{ inputs.comment }}
       run: |
         if [ "$COMMENT" = "true" ]; then
@@ -118,14 +133,22 @@ runs:
       shell: bash
       env:
         BRANCH: bugdrill-history
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -uo pipefail
+        # Authenticate git with the job token only for these commands, so actions/checkout can use
+        # persist-credentials: false (the token then isn't left in .git/config for tests to read).
+        gitauth() {
+          if git config --get "http.${GITHUB_SERVER_URL}/.extraheader" >/dev/null 2>&1; then git "$@"; return; fi
+          git -c "http.${GITHUB_SERVER_URL}/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" "$@"
+        }
+
         BIN="$RUNNER_TEMP/bugdrill-venv/bin/bugdrill"
         H="$RUNNER_TEMP/bugdrill-history"
         saved=""
         for attempt in 1 2 3; do
           rm -rf "$H"; git worktree prune
-          if git fetch --quiet --depth=1 origin "$BRANCH" 2>/dev/null; then
+          if gitauth fetch --quiet --depth=1 origin "$BRANCH" 2>/dev/null; then
             git worktree add --quiet --detach "$H" FETCH_HEAD
           else
             git worktree add --quiet --detach "$H"
@@ -140,7 +163,7 @@ runs:
           if (cd "$H" && \
               git -c user.name="github-actions[bot]" -c user.email="41898099+github-actions[bot]@users.noreply.github.com" \
                 commit --quiet -m "bugdrill report for ${GITHUB_REF_NAME} (${GITHUB_SHA::7})" && \
-              git push --quiet origin "HEAD:refs/heads/$BRANCH"); then
+              gitauth push --quiet origin "HEAD:refs/heads/$BRANCH"); then
             saved=yes; break
           fi
           sleep $((attempt * 3))

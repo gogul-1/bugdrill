@@ -38,11 +38,52 @@ def _make_brain(cfg: config.Config, offline: bool):
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    from .sandbox import protect_own_memory
+
+    protect_own_memory()  # the tests we start can't read our environment (AI key) via /proc
+    if not args.ci_safe:
+        return _run(args)
+    # GitHub Action mode: never fail the job, always leave a report and step outputs behind.
+    try:
+        code = _run(args)
+    except Exception as exc:  # noqa: BLE001
+        _log(f"::warning::bugdrill could not complete ({type(exc).__name__}: {exc}). This never blocks your PR.")
+        if args.output:
+            Path(args.output).write_text("<!-- bugdrill-report -->\n## 🧪 bugdrill\n"
+                                         "Skipped: bugdrill hit an internal error. See the job log.\n", encoding="utf-8")
+        if args.json_output:
+            Path(args.json_output).write_text('{"stats": {"caught": 0, "missed": 0}}', encoding="utf-8")
+        code = 0
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out and args.json_output and Path(args.json_output).exists():
+        try:
+            stats = json.loads(Path(args.json_output).read_text(encoding="utf-8")).get("stats", {})
+        except ValueError:
+            stats = {}
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write(f"caught={stats.get('caught', 0)}\nmissed={stats.get('missed', 0)}\n")
+    return code
+
+
+def _run(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     load_dotenv(repo / ".env")
     cfg = config.load(repo)
     if args.base:
         cfg.base = args.base
+    locked: list[str] = []
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # In CI the branch under test may come from anyone. Settings that decide where the AI key
+        # goes and what the tests can see are read from the base branch instead.
+        from . import gitdiff
+
+        try:
+            trusted = config.load_from_ref(repo, cfg.base or gitdiff.default_base(repo))
+        except gitdiff.GitError:
+            trusted = config.defaults()
+        locked = config.restrict(cfg, trusted)
+        for key in locked:
+            _log(f"::warning::Ignored `{key}` from this branch's bugdrill settings: in CI it is read from the base branch.")
     if args.budget is not None:
         cfg.budget = args.budget
     if args.workers is not None:
@@ -69,6 +110,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     intent = args.intent or os.environ.get("BUGDRILL_PR_INTENT", "").strip() or pr_intent
     result = asyncio.run(engine.run(repo, cfg, brain=brain, intent=intent, log=_log, verbose=args.verbose))
     result.meta = meta
+    result.warnings += [f"Ignored `{k}` from this branch's settings: in CI it comes from the base branch."
+                        for k in locked]
     rendered = {
         "text": report.to_text,
         "markdown": report.to_markdown,
@@ -154,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--dry-run", action="store_true", help="show what would be sent to the AI, send nothing")
     run.add_argument("--allow-network", action="store_true", help="don't block network while tests run")
     run.add_argument("-v", "--verbose", action="store_true")
+    run.add_argument("--ci-safe", action="store_true", help=argparse.SUPPRESS)  # used by the GitHub Action
     run.set_defaults(func=cmd_run)
 
     demo = sub.add_parser("demo", help="see bugdrill work on a bundled sample project (no setup, no API key)")

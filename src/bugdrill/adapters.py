@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
+from .sandbox import child_env
 
 PROTOCOL_VERSION = "0.1"
 
@@ -26,6 +27,8 @@ class AdapterSpec:
     command: list[str]
     options: dict = field(default_factory=dict)
     paths: list[str] = field(default_factory=list)
+    pass_env: list[str] = field(default_factory=list)  # secret-looking variables the tests may see
+    withhold: list[str] = field(default_factory=list)  # extra variables the tests must never see
 
 
 # Files that reveal which framework a folder uses. Only frameworks with an installed adapter
@@ -103,6 +106,9 @@ def resolve(repo: Path, cfg: Config) -> tuple[list[AdapterSpec], list[str]]:
     for name, override in cfg.adapters.items():
         if name not in detected and override.command and override.enabled:
             specs.append(AdapterSpec(name, override.command, dict(override.options), override.paths))
+    for spec in specs:
+        spec.pass_env = list(cfg.pass_env)
+        spec.withhold = [cfg.ai.api_key_env] if cfg.ai.api_key_env else []
     return specs, unsupported
 
 
@@ -122,6 +128,7 @@ class AdapterClient:
         self.verbose = verbose
         self.proc: asyncio.subprocess.Process | None = None
         self.info: dict[str, Any] = {}
+        self.withheld: list[str] = []
         self._next_id = 0
         self._lock = asyncio.Lock()
 
@@ -134,9 +141,13 @@ class AdapterClient:
         return self.info.get("file_patterns", ["*"])
 
     async def start(self) -> dict[str, Any]:
+        # The adapter runs project code (tests, planted bugs, AI-written tests), so it never gets
+        # bugdrill's AI keys, GitHub tokens or other secret-looking variables.
+        env, self.withheld = child_env(self.spec.pass_env, self.spec.withhold)
         self.proc = await asyncio.create_subprocess_exec(
             *self.spec.command,
             cwd=self.root,
+            env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=None if self.verbose else asyncio.subprocess.DEVNULL,

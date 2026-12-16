@@ -58,11 +58,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false   # keep the job token out of .git/config, away from tests
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest   # whatever your tests need
-      - uses: gogul-1/bugdrill@v0.3.0
+      - uses: gogul-1/bugdrill@v0.3.1
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional
 ```
