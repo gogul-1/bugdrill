@@ -38,3 +38,5 @@ Not flagged: ratelimit, shop. See `docs/evals.json` for per-bug outcomes.
 > key hit its daily quota during the last case (`weakened`), and AI turned off for the rest of that
 > case. One weak spot there is flagged but has no proof, giving 10/12 proven, against 11/12 in v0.2.
 > No false alarms either way. Replay reproduces these numbers exactly with no key.
+
+> **v0.3.1 (2026-12-29)** reproduces the same results from the saved AI responses.

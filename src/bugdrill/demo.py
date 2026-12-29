@@ -50,6 +50,9 @@ def run_demo(keep: bool = False, verbose: bool = False, live: bool = False) -> i
         log("The PR adds `apply_discount` and `refund` to a small order service, written by an AI agent")
         log("together with its own tests. All tests pass. Let's see whether they'd catch real bugs.\n")
         cfg = config.Config(base="main", budget=15, workers=4)
+        # The sample's tests need only pytest, which is installed next to bugdrill. The `python` on
+        # PATH may be a different one without it.
+        cfg.adapters["pytest"] = config.AdapterConfig(options={"python": sys.executable})
         cfg.ai.provider = config.pick_provider()
         brain = None
         if live:
@@ -69,7 +72,8 @@ def run_demo(keep: bool = False, verbose: bool = False, live: bool = False) -> i
         md = tmp / "bugdrill-report.md"
         md.write_text(report.to_markdown(result), encoding="utf-8")
         log(f"\nThe PR comment bugdrill would post is in {md}" + ("" if keep else " (deleted on exit; use --keep)"))
-        return 0
+        # The sample always has bugs to find, so a run that planted nothing is a failure.
+        return 0 if result.status == "ok" and result.results else 1
     finally:
         if not keep:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -18,7 +18,7 @@ classifiers = [
 dependencies = [
   "pydantic>=2.6",
   "httpx>=0.27",
-  "bugdrill-pytest==0.3.0",
+  "bugdrill-pytest==0.3.1",
   # Official SDKs for the two providers with their own APIs. Every other provider goes through
   # the OpenAI-compatible client, which only needs httpx.
   "anthropic>=0.70",

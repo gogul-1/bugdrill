@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.1 (2026-12-16)
+## v0.3.1 (2026-12-29)
 
 Security fix. **Upgrade if you run bugdrill on pull requests.**
 
@@ -17,6 +17,11 @@ Security fix. **Upgrade if you run bugdrill on pull requests.**
   key or loosen its own run.
 - Setup guide: add `persist-credentials: false` to `actions/checkout`, so the token isn't stored
   in `.git/config`.
+- `bugdrill demo` runs with the Python bugdrill is installed in, and exits with an error if it
+  checked nothing. Before, a pip install without an activated environment printed "0 planted" and
+  still reported success.
+- A test and a CI job now check that the core and the pytest adapter have matching versions and
+  install together with pip, the way the Action installs them.
 
 ## v0.3.0 (2026-12-11)
 

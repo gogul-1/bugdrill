@@ -10,7 +10,7 @@ bugdrill runs on a pull request. It plants small, realistic bugs into the lines 
    Suggested test (verified: fails on the bug, passes on your code) ▸
 ```
 
-> Status: **v0.3 preview.** pytest is supported today; Vitest and Playwright adapters are next on the [roadmap](#roadmap). On seeded projects with known weak spots, it flagged **12/12**, proved **10/12** with a verified test, and raised **0 false alarms** on well-tested code ([evals](docs/EVALS.md), reproducible with no key).
+> Status: **v0.3 preview.** Python with pytest is supported today; TypeScript (Vitest) is next on the [roadmap](#roadmap). On seeded projects with known weak spots, it flagged **12/12**, proved **10/12** with a verified test, and raised **0 false alarms** on well-tested code ([evals](docs/EVALS.md), reproducible with no key).
 
 ## Why
 
@@ -178,9 +178,15 @@ Details and current limits: [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- **v0.2:** Vitest adapter (TypeScript); before/after proof for weakened tests (old tests caught 8/10, new tests 5/10); opt-in merge blocking; container isolation; real-bug benchmark (BugsInPy) and comparisons with mutmut, a top model in a simple tool loop, and an AI reviewer's opinion.
-- **v0.3:** Playwright adapter, which runs only the browser tests that reach a changed line; Jest; a fallback that runs any test command.
-- **Later:** JUnit and Go adapters, and a hosted GitHub App with dashboards across many repositories.
+**Works today:** Python projects tested with pytest, as a GitHub Action or on the command line.
+
+**Next, not built yet:**
+
+- Trials on real open-source projects and real past bugs, with the results published.
+- TypeScript projects tested with Vitest.
+- Container isolation for test runs.
+
+**Later:** Playwright, Jest, JUnit and Go adapters; opt-in merge blocking.
 
 ## License
 

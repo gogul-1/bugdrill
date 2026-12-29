@@ -20,3 +20,17 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pytest -q
       - run: uv run bugdrill demo
+
+  # The Action installs with pip, which (unlike uv) refuses mismatched versions.
+  pip-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # In its own environment, not activated: the same way the Action does it.
+      - run: |
+          python -m venv "$RUNNER_TEMP/bd"
+          "$RUNNER_TEMP/bd/bin/pip" install ./adapters/pytest ".[all]"
+          "$RUNNER_TEMP/bd/bin/bugdrill" demo
