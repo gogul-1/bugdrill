@@ -68,7 +68,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # or any key from "AI providers" below; optional
 ```
 
-bugdrill runs **in your CI, on your runners, with your API key**. Nothing is sent to us. It posts one comment per PR and updates it on every push. It **never blocks a merge**, and if bugdrill itself fails (provider down, time budget hit), the check says "skipped" and your PR carries on.
+bugdrill runs **in your CI, on your runners, with your API key**. Nothing is sent to us. It posts one comment per PR and updates it on every push. It **never blocks a merge**, and if bugdrill itself fails, the check says "skipped" and your PR carries on. If the AI provider is down or out of quota, it finishes with rule-based bugs only. There is no overall time limit yet, so set `timeout-minutes` on the job: a slow provider can add several minutes.
 
 ### Locally
 
